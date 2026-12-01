@@ -1,0 +1,21 @@
+{
+  "date": "2026-01-01",
+  "priorities": [
+    {
+      "title": "TEST – priorità dimostrativa",
+      "description": "Nessun dato reale"
+    }
+  ],
+  "agenda": [
+    {
+      "title": "TEST – appuntamento",
+      "scope": "Consulenza",
+      "period": "Mattina",
+      "time": "09:00"
+    }
+  ],
+  "outfits": [],
+  "news": [],
+  "nis2": [],
+  "review": []
+}
