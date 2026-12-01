@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 Deno.serve(async (req) => {
- const headers = {"Content-Type":"application/json","Cache-Control":"no-store"};
+ const headers = {"Content-Type":"application/json","Cache-Control":"no-store","Access-Control-Allow-Origin":"https://gatting-hub.github.io","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"};
+ if(req.method==="OPTIONS") return new Response(null,{status:204,headers});
  const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers});
  if(req.method!=="POST") return reply(405,{error:"POST required"});
  const token=req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
