@@ -15,13 +15,19 @@ Deno.serve(async (req) => {
  if(!owner||data.user.id!==owner) return reply(403,{error:"Forbidden"});
 
 
+ let stage="configuration";
  try{
  const username=Deno.env.get("ICLOUD_USERNAME"),password=Deno.env.get("ICLOUD_APP_PASSWORD");
  if(!username||!password)return reply(503,{error:"iCloud configuration missing"});
+ stage="load_caldav_library";
  const {createDAVClient}=await import("npm:tsdav@2.1.5");
+ stage="load_ical_library";
  const ICAL=(await import("npm:ical.js@2.2.1")).default;
+ stage="caldav_discovery";
  const dav=await createDAVClient({serverUrl:"https://caldav.icloud.com",credentials:{username,password},authMethod:"Basic",defaultAccountType:"caldav"});
+ stage="calendar_list";
  const list=await dav.fetchCalendars();
+ stage="calendar_processing";
  const names=["Family","Babbo e Mamma","GATTI","Personale"];
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);const tomorrow=next.toISOString().slice(0,10);
@@ -61,5 +67,5 @@ Deno.serve(async (req) => {
  }catch{partial=true;calendars.push({name,status:"unavailable"});}
  }
  return reply(200,{date:today,sources:{iCloud:partial?"partial":"ok"},agenda,calendars});
- }catch{return reply(200,{sources:{iCloud:"unavailable"},agenda:[],calendars:[]});}
+ }catch(e){const message=e instanceof Error?e.message:"";const status=message.match(/\b(401|403|404|429|500|502|503|504)\b/)?.[1]||null;console.warn("iCloud diagnostic",stage,status||"unknown");return reply(200,{sources:{iCloud:"unavailable"},agenda:[],calendars:[],diagnostic:{stage,status}});}
 });
