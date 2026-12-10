@@ -95,35 +95,72 @@ function renderWeek(){
  const dateLabel=el('p',dateAt(dates[0],{day:'numeric',month:'long'})+' – '+dateAt(dates[6],{day:'numeric',month:'long',year:'numeric'}));box.append(dateLabel);
  const tiles=el('div');tiles.className='week';box.append(tiles);
  const saved=new Map(weekRows.map(r=>[r.report_date,r]));
- const records=day=>day===today?unifiedAgenda():saved.has(day)?snapshotItems(saved.get(day)):[];
+ const edition=reports.find(r=>/^\d{4}-\d{2}-\d{2}$/.test(r?.date||'')&&r.date<=today&&r.date>=addDays(today,-7)&&r.weekAgenda&&typeof r.weekAgenda==='object');
+ const dayEdition=day=>Object.hasOwn(edition?.weekAgenda||{},day)&&Array.isArray(edition.weekAgenda[day]);
+ const editionItems=day=>dayEdition(day)?unifiedAgenda(day,[{date:day,agenda:edition.weekAgenda[day]}],null):[];
+ const records=day=>day===today?unifiedAgenda():saved.has(day)?snapshotItems(saved.get(day)):editionItems(day);
+ if(edition)msg(box,'Giorni futuri, se presenti: da istantanea del '+dateAt(edition.date,{day:'numeric',month:'long'})+'. Non è una sincronizzazione in tempo reale.');
  for(const day of dates){
-  const data=records(day), known=day===today?(sourceGroups().some(g=>g.feed?.date===today)||report.date===today):saved.has(day);
+  const data=records(day), known=day===today?(sourceGroups().some(g=>g.feed?.date===today)||report.date===today):saved.has(day)||dayEdition(day);
   const b=btn('',()=>{selectedDay=day;render();},tiles);b.className='day';b.setAttribute('aria-pressed',String(day===selectedDay));
-  const subtitle=known?(numberOfCalendarItems(data)+' app. '+(day!==today&&!goodArchive(saved.get(day))?'· parziale':'')):(weekStatus==='loading'?'Caricamento…':day>today?'Futuro non sincronizzato':'Dati assenti');
+  const subtitle=known?(numberOfCalendarItems(data)+' app. '+(day!==today&&dayEdition(day)&&!saved.has(day)?'· istantanea':day!==today&&!goodArchive(saved.get(day))?'· parziale':'')):(weekStatus==='loading'?'Caricamento…':day>today?'Futuro non sincronizzato':'Dati assenti');
   b.append(el('strong',dateAt(day,{weekday:'short',day:'numeric'})),el('small',subtitle));
  }
  if(weekStatus==='error'){msg(box,'Archivio della settimana non disponibile.');btn('Riprova',loadWeek,box);}
  const isToday=selectedDay===today, row=saved.get(selectedDay);
- if(!isToday&&!row){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
+ if(!isToday&&!row&&!dayEdition(selectedDay)){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
+ if(!isToday&&!row&&dayEdition(selectedDay)){const n=el('p','Istantanea del briefing: copertura parziale. Verifica gli orari prima di fissare un nuovo impegno.');n.className='callout';$('content').append(n);}
  const {events,tasks}=partition(records(selectedDay));
  agendaRows(contentCard(dateAt(selectedDay,{dateStyle:'full'}),'wide'),events,'Nessun appuntamento nei dati disponibili.');
  agendaRows(contentCard('Scadenze','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
 }
+const editorialGroups=[
+ ['Lavoro',[['cyber','Cybersecurity'],['enterprise','IT Enterprise e AI'],['industry','Industria e operations']]],
+ ['Italia',[['politics','Politica'],['economy','Economia'],['chronicle','Cronaca'],['culture','Cultura'],['local','Firenze e Toscana']]],
+ ['Mondo',[['world','Esteri']]],
+ ['Sport',[['sport','Sport'],['fiorentina','Fiorentina']]],
+ ['Radar',[['companies','Radar aziende'],['proaudio','Pro audio']]],
+ ['Trend',[['trend-it','Italia'],['trend-world','Estero']]],
+];
+const externalSourceLabels={ok:'Verificato',partial:'Copertura parziale',no_update:'Nessun aggiornamento trovato nelle fonti consultate',not_checked:'Fonte non verificata per questa edizione'};
+function editorialBlock(key,label){
+ const box=contentCard(label,'half');
+ const blocks=report===demo?{}:report.editorial||{};
+ const block=blocks[key]||{};
+ const entries=Array.isArray(block.items)?block.items.slice(0,3):[];
+ if(entries.length)rows(box,entries);
+ if(block.state!=='ok'||!entries.length)msg(box,block.note||externalSourceLabels[block.state]||'Dato non disponibile in questa edizione.');
+ if(Array.isArray(block.links))for(const item of block.links.slice(0,3)){
+  const link=el('p');if(typeof item?.title==='string')link.append(el('span',item.title+' · '));safeLink(link,item||{});box.append(link);
+ }
+}
 function renderBrief(){
  const a=contentCard('Inizio giornata');a.classList.add('brief-top');
- msg(a,report===demo?'Nessun briefing importato.':report.date===romeDate()?'Briefing di oggi':'Archivio · '+report.date+' (non è il briefing di oggi)');
- const tabs=el('div');tabs.className='toolbar compact';a.append(tabs);
- for(const name of ['Sintesi','Notizie','Meteo e outfit','NIS2','Revisione','Archivio']){
-  const b=btn(name,()=>{briefPane=name;render();},tabs);b.setAttribute('aria-pressed',String(briefPane===name));
+ const groups=['Sintesi','Lavoro','Italia','Mondo','Sport','Radar','Trend','Meteo e outfit','NIS2','Revisione','Archivio'];
+ msg(a,report===demo?'Nessuna edizione importata.':report.date===romeDate()?'Edizione di oggi':'Archivio · '+report.date+' (non è il briefing di oggi)');
+ if(report!==demo&&report.coverageNote)msg(a,report.coverageNote);
+ const tabs=el('div');tabs.className='toolbar compact';tabs.setAttribute('aria-label','Sezioni del briefing');a.append(tabs);
+ for(const name of groups){const b=btn(name,()=>{briefPane=name;render();},tabs);b.setAttribute('aria-pressed',String(briefPane===name));}
+ if(briefPane==='Sintesi'){
+  rows(contentCard('Da non perdere','wide'),report===demo?[]:report.priorities);
+  rows(contentCard('Decisioni da prendere','narrow'),report===demo?[]:report.decisions);
+  if(session){
+   const current=report===demo||report.date===romeDate();
+   const data=partition(current?unifiedAgenda():report.agenda||[]);
+   const suffix=current?' · oggi':' · '+report.date;
+   agendaRows(contentCard('Appuntamenti'+suffix,'wide'),data.events,'Nessun appuntamento nei dati disponibili.');
+   agendaRows(contentCard('Scadenze'+suffix,'narrow'),data.tasks,'Nessuna scadenza nei dati disponibili.','task');
+  }
  }
- if(briefPane==='Sintesi'){rows(contentCard('Priorità','wide'),report===demo?[]:report.priorities);rows(contentCard('Decisioni','narrow'),report===demo?[]:report.decisions);}
- if(briefPane==='Notizie'){
-  const news=report===demo?[]:report.news||[];
-  const sections=new Map();for(const n of news){const k=n.category||'Altre notizie';if(!sections.has(k))sections.set(k,[]);sections.get(k).push(n);}
-  if(sections.size)for(const [k,v] of sections)rows(contentCard(k,'half'),v);else msg(contentCard('Notizie'),'Nessuna notizia importata.');
+ for(const [name,sections] of editorialGroups)if(briefPane===name){
+  if(name==='Italia'&&report.news?.length&&!report.editorial){rows(contentCard('Rassegna importata'),report.news);}
+  for(const [key,label] of sections)editorialBlock(key,label);
  }
- if(briefPane==='Meteo e outfit'){renderWeather(contentCard('Meteo Firenze','half'));rows(contentCard('Outfit','half'),report===demo?[]:report.outfits);rows(contentCard('Checklist abbigliamento'),report===demo?[]:report.outfitChecklist);}
- if(briefPane==='NIS2')rows(contentCard('Cybersecurity / NIS2'),report===demo?[]:report.nis2);
+ if(briefPane==='Meteo e outfit'){
+  const w=contentCard('Meteo Firenze','half');if(report===demo||report.date===romeDate())renderWeather(w);else msg(w,'Meteo storico non archiviato. Il meteo di oggi non è mostrato come dato storico.');
+  rows(contentCard('Due alternative outfit','half'),report===demo?[]:report.outfits);rows(contentCard('Checklist abbigliamento'),report===demo?[]:report.outfitChecklist);
+ }
+ if(briefPane==='NIS2'){if(report.editorial?.nis2)editorialBlock('nis2','NIS2 · Italia');else rows(contentCard('NIS2 · Italia'),report===demo?[]:report.nis2);}
  if(briefPane==='Revisione'){rows(contentCard('Controllo organizzativo','wide'),report===demo?[]:report.review);rows(contentCard('Rischi e conflitti','narrow'),report===demo?[]:report.risks);}
  if(briefPane==='Archivio'){const archive=contentCard('Briefing salvati');if(!reports.length)msg(archive,'Archivio vuoto.');for(const r of reports)btn(r.date,()=>{report=r;briefPane='Sintesi';render();},archive);}
 }

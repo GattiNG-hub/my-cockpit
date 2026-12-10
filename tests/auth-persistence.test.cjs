@@ -40,7 +40,11 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
         return json(token('renewed'));
       }
       if(u.pathname==='/auth/v1/logout')return new Response(null,{status:204});
-      if(u.pathname==='/rest/v1/briefings')return json([{payload:{date:'2026-01-01'}}]);
+      if(u.pathname==='/rest/v1/briefings'){
+        const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',dateStyle:'short'}).format(new Date());
+        const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);const next=d.toISOString().slice(0,10);
+        return json([{payload:{date:day, editorial:{cyber:{state:'ok',items:[{title:'Notizia sintetica'}]},nis2:{state:'not_checked',note:'Verifica normativa incompleta'}},weekAgenda:{[next]:[{title:'Evento futuro sintetico',time:'10:00',dueDate:next,source:'Microsoft NG'}]}}}]);
+      }
       if(u.pathname==='/rest/v1/cockpit_project_items')return json([{title:'Attesa conferma sintetica',status:'In attesa'}]);
       if(u.pathname==='/rest/v1/cockpit_agenda_snapshots'){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',dateStyle:'short'}).format(new Date());
@@ -79,7 +83,12 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   const future=[...first.document.querySelectorAll('.day')].find(x=>x.textContent.includes('Futuro non sincronizzato'));
   if(future){future.click();assert.match(content(),/non indica disponibilità/);}
   nav('Briefing');assert.match(content(),/Inizio giornata/);
-  assert.match(content(),/non è il briefing di oggi/);
+  assert.match(content(),/Edizione di oggi/);
+  const section=name=>[...first.document.querySelectorAll('#content button')].find(x=>x.textContent===name).click();
+  section('Lavoro');assert.match(content(),/Notizia sintetica/);
+  section('NIS2');assert.match(content(),/Verifica normativa incompleta/);
+  nav('Agenda');const preview=[...first.document.querySelectorAll('.day')].find(x=>x.textContent.includes('istantanea'));
+  if(preview){preview.click();assert.match(content(),/Evento futuro sintetico/);assert.match(content(),/copertura parziale/);}
   first.document.getElementById('settings').click();
   assert.ok(first.document.querySelector('#content details.diagnostics'));
   assert.equal(first.document.querySelector('#content details.diagnostics').open,false);
