@@ -1,4 +1,4 @@
-# My Cockpit Zero
+# My Cockpit Zero v1.0
 
 [Cockpit](https://gatting-hub.github.io/my-cockpit/) · GitHub Pages per l’interfaccia, Supabase per accesso, dati privati e funzioni server.
 
@@ -20,6 +20,12 @@ Per un’azione salvata, apri la voce e scegli **Invia a Todoist**. La funzione 
 4. Di’ «Ehi Siri, Registra idea Cockpit». Il testo apre una bozza in **My Ideas Zero**. Accedi al Cockpit se richiesto. Rivedi il testo e l’intenzione, quindi salva.
 
 Il frammento viene rimosso dall’indirizzo appena il Cockpit lo legge. Il browser lo mantiene come bozza finché salvi o esci. Il testo salvato va a Supabase. L’acquisizione vocale usa la dettatura di Apple.
+
+## Collaudo v1.0
+
+- Migrazione privata verificata su 5 progetti, 70 attività, 10 milestone e 4 risorse. Contenuti e identificativi corrispondono alla fonte. Il controllo con un altro utente ha confermato l’isolamento.
+- Bozza Siri di prova salvata dal Cockpit in produzione e inviata a Todoist. La consegna è stata riletta dallo storage Supabase. L’acquisizione è stata provata con un testo fittizio passato tramite il percorso della scorciatoia.
+- Groq (messaggio sintetico), Todoist, Microsoft NG, entrambi gli account Google e iCloud verificati dal Cockpit. Il percorso programmato è stato collaudato invocando il job esistente con il filtro orario simulato.
 
 ## Distribuzione e collaudo
 
