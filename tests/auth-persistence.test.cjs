@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 
 const shell = fs.readFileSync('index.html', 'utf8');
+const view = fs.readFileSync('cockpit-view.js', 'utf8');
 const inline = shell.split('<script>')[1].split('</script>')[0];
 const bundle = fs.readFileSync('vendor/cockpit-auth.js', 'utf8');
 const origin = 'https://example.test/my-cockpit/';
@@ -40,12 +41,21 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
       }
       if(u.pathname==='/auth/v1/logout')return new Response(null,{status:204});
       if(u.pathname==='/rest/v1/briefings')return json([{payload:{date:'2026-01-01'}}]);
-      if(u.pathname==='/rest/v1/cockpit_agenda_snapshots')return json([]);
+      if(u.pathname==='/rest/v1/cockpit_project_items')return json([{title:'Attesa conferma sintetica',status:'In attesa'}]);
+      if(u.pathname==='/rest/v1/cockpit_agenda_snapshots'){
+        const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',dateStyle:'short'}).format(new Date());
+        return json([{report_date:day,updated_at:new Date().toISOString(),payload:{
+          microsoft:{sources:{Microsoft:'ok'},agenda:[{title:'Riunione sintetica',time:'23:59',period:'Pomeriggio',source:'Microsoft NG'}]},
+          google:{sources:{'Google 1':'ok','Google 2':'ok'},agenda:[]},
+          icloud:{sources:{iCloud:'ok'},agenda:[]},
+          tasks:{sources:{Todoist:'ok'},agenda:[{title:'Scadenza sintetica',source:'Todoist',dueDate:day}]}
+        }}]);
+      }
       return json({});
     };
     w.CockpitZero={start:()=>({hasDraft:()=>false,captureSiri:()=>false,clear:()=>{}})};
     w.eval(bundle);
-    w.eval(inline);
+    w.eval(view+'\n'+inline);
     return w;
   };
   const status=w=>w.document.getElementById('cloudStatus').textContent;
@@ -57,6 +67,23 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   first.document.getElementById('cloudLogin').dispatchEvent(new first.Event('submit',{cancelable:true}));
   await read(()=>signed(first));
   assert.ok(storage.has(key));
+  const content=()=>first.document.getElementById('content').textContent;
+  await read(()=>content().includes('Attesa conferma sintetica'));
+  assert.match(content(),/Riunione sintetica/);
+  assert.match(content(),/Scadenza sintetica/);
+  assert.doesNotMatch(content(),/Sincronizza tutte|Disponibilità parziale/);
+  const nav=name=>[...first.document.querySelectorAll('nav button')].find(x=>x.textContent===name).click();
+  nav('Agenda');
+  await read(()=>content().includes('Futuro non sincronizzato')||first.document.querySelectorAll('.day').length===7);
+  assert.equal(first.document.querySelectorAll('.day').length,7);
+  const future=[...first.document.querySelectorAll('.day')].find(x=>x.textContent.includes('Futuro non sincronizzato'));
+  if(future){future.click();assert.match(content(),/non indica disponibilità/);}
+  nav('Briefing');assert.match(content(),/Inizio giornata/);
+  assert.match(content(),/non è il briefing di oggi/);
+  first.document.getElementById('settings').click();
+  assert.ok(first.document.querySelector('#content details.diagnostics'));
+  assert.equal(first.document.querySelector('#content details.diagnostics').open,false);
+  nav('Oggi');
   assert.ok(!JSON.stringify([...storage]).includes('fixture-password-never-stored'));
   first.close();
   let reopened=open();
@@ -71,6 +98,7 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   await read(()=>signed(renewed));
   assert.ok(requests.some(x=>x.grant==='refresh_token'));
   assert.ok(requests.some(x=>x.path==='/rest/v1/briefings'&&x.auth?.endsWith('.renewed')));
+  renewed.document.getElementById('settings').click();
   renewed.document.getElementById('cloudLogout').click();
   await read(()=>status(renewed).includes('Non autenticato'));
   assert.equal(storage.has(key),false);
