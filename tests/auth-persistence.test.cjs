@@ -50,8 +50,11 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',dateStyle:'short'}).format(new Date());
         return json([{report_date:day,updated_at:new Date().toISOString(),payload:{
           microsoft:{sources:{Microsoft:'ok'},agenda:[{title:'Riunione sintetica',time:'23:59',period:'Pomeriggio',source:'Microsoft NG'}]},
-          google:{sources:{'Google 1':'ok','Google 2':'ok'},agenda:[]},
-          icloud:{sources:{iCloud:'ok'},agenda:[]},
+          google:{sources:{'Google 1':'ok','Google 2':'ok'},agenda:[
+            {title:'Compleanno di prova',time:'23:55',source:'Google Compleanni da ricordare',uid:'shared-id'},
+            {title:'Cena di compleanno reale',time:'23:57',source:'Google FamigliaGatti',uid:'shared-id'}
+          ]},
+          icloud:{sources:{iCloud:'ok'},agenda:[{title:'Casa Mamma',source:'iCloud Babbo e Mamma'}]},
           tasks:{sources:{Todoist:'ok'},agenda:[{title:'Scadenza sintetica',source:'Todoist',dueDate:day}]}
         }}]);
       }
@@ -75,11 +78,19 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   await read(()=>content().includes('Attesa conferma sintetica'));
   assert.match(content(),/Riunione sintetica/);
   assert.match(content(),/Scadenza sintetica/);
+  const articles=[...first.document.querySelectorAll('#content article')];
+  const context=articles.find(a=>a.textContent.includes('Contesto familiare'));
+  assert.match(context.textContent,/Compleanno di prova/);
+  assert.match(context.textContent,/Casa Mamma/);
+  assert.doesNotMatch(articles.find(a=>a.textContent.startsWith('Appuntamenti')).textContent,/Compleanno di prova|Casa Mamma/);
+  assert.match(articles.find(a=>a.textContent.startsWith('Appuntamenti')).textContent,/Cena di compleanno reale/);
+  assert.doesNotMatch(articles.find(a=>a.classList.contains('next')).textContent,/Compleanno di prova|Casa Mamma/);
   assert.doesNotMatch(content(),/Sincronizza tutte|Disponibilità parziale/);
   const nav=name=>[...first.document.querySelectorAll('nav button')].find(x=>x.textContent===name).click();
   nav('Agenda');
   await read(()=>content().includes('Futuro non sincronizzato')||first.document.querySelectorAll('.day').length===7);
   assert.equal(first.document.querySelectorAll('.day').length,7);
+  assert.match(first.document.querySelector('.day[aria-pressed="true"]').textContent,/2 app\./);
   const future=[...first.document.querySelectorAll('.day')].find(x=>x.textContent.includes('Futuro non sincronizzato'));
   if(future){future.click();assert.match(content(),/non indica disponibilità/);}
   nav('Briefing');assert.match(content(),/Inizio giornata/);
