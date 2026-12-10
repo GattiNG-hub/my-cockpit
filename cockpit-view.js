@@ -1,5 +1,5 @@
 /* Presentation only; calendar connections, authorization and sync endpoints stay unchanged. */
-let weekOffset=0, selectedDay='', weekKey='', weekRows=[], weekStatus='idle';
+let weekOffset=0, selectedDay='', weekKey='', weekRows=[], weekStatus='idle', weekLive=null, weekReadActive=false, weekLegacy=false;
 let briefPane='Sintesi';
 const sourceGroups=()=>[
   {label:'Todoist', feed:liveTasks, error:taskError, expected:['Todoist'], sync:syncTasks},
@@ -7,8 +7,8 @@ const sourceGroups=()=>[
   {label:'Google Calendar',feed:liveGoogle,error:googleError,expected:['Google 1','Google 2'],sync:syncGoogle},
   {label:'iCloud',feed:liveIcloud,error:icloudError,expected:['iCloud'],sync:syncIcloud}
 ];
-const busySources=()=>taskBusy||calendarBusy||googleBusy||icloudBusy;
-function resetWeek(){weekKey='';weekRows=[];weekStatus='idle';selectedDay='';weekOffset=0;}
+const busySources=()=>taskBusy||calendarBusy||googleBusy||icloudBusy||weekReadActive;
+function resetWeek(){weekKey='';weekRows=[];weekStatus='idle';weekLive=null;selectedDay='';weekOffset=0;}
 function dateAt(day,format){return new Intl.DateTimeFormat('it-IT',{...format,timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));}
 function addDays(day,n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function weekDates(today,offset=0){const dow=new Date(today+'T12:00:00Z').getUTCDay();const start=addDays(today,-((dow+6)%7)+7*offset);return Array.from({length:7},(_,i)=>addDays(start,i));}
@@ -30,17 +30,66 @@ function organizationType(x){
  if(names.includes('babbo e mamma'))return 'custody';
  return null;
 }
+function familyRole(x){
+ if(organizationType(x))return null;
+ const names=[x.calendar,x.calendarName,x.source].map(v=>String(v||'').trim().toLowerCase().replace(/^google(?: [12])?\s*(?:[:·–-]\s*|\s+)/,''));
+ if(!names.includes('famigliagatti'))return null;
+ const title=String(x.title||'');
+ if(/\[\s*(NG|ALL)\s*\]/i.test(title))return 'confirmed';
+ if(/\[\s*LAURA\s*\]/i.test(title))return 'informational';
+ return /\ballenament\w*\b/i.test(title)&&/\bfranc(?:i|esco)\b/i.test(title)?'training':'unconfirmed';
+}
+function availabilityOf(x){return x.availability||x.busyState||'';}
 function itemType(x){
  const info=organizationType(x);
  if(info)return info;
  if(/^todoist$/i.test(x.source||'')||x.kind==='task')return 'task';
- return x.kind==='waiting'?'waiting':'event';
+ if(x.kind==='waiting')return 'waiting';
+ const role=familyRole(x);
+ if(role&&role!=='confirmed')return 'uncertain';
+ if(availabilityOf(x)==='free')return 'uncertain';
+ return 'event';
 }
+function dateKey(x){return /^\d{4}-\d{2}-\d{2}$/.test(x||'');}
 function partition(items){
- const events=[],tasks=[],waiting=[],birthday=[],custody=[];
- for(const x of items){if(!x||typeof x!=='object')continue;({event:events,task:tasks,waiting,birthday,custody})[itemType(x)].push(x);}
+ const events=[],tasks=[],waiting=[],birthday=[],custody=[],uncertain=[];
+ for(const x of items){if(!x||typeof x!=='object')continue;({event:events,task:tasks,waiting,birthday,custody,uncertain})[itemType(x)].push(x);}
  events.sort((a,b)=>(a.time||'00:00').localeCompare(b.time||'00:00'));
- return {events,tasks,waiting,birthday,custody};
+ return {events,tasks,waiting,birthday,custody,uncertain};
+}
+function transportState(custody){
+ const keys=new Set(custody.map(x=>String(x.title||'').trim().toLowerCase()));
+ if(keys.size!==1)return 'ambiguous';
+ if(keys.has('casa babbo'))return 'babbo';
+ if(keys.has('casa mamma'))return 'mamma';
+ return 'ambiguous';
+}
+function renderFamilyChecks(data){
+ if(!data.uncertain.length)return;
+ const box=contentCard('Da verificare e informativi','full');
+ for(const item of data.uncertain){
+  const role=familyRole(item), state=transportState(data.custody);
+  let label='Informativo · non blocca';
+  if(role==='unconfirmed'&&availabilityOf(item)!=='free')label='Partecipazione da verificare · non blocca';
+  if(role==='training')label=state==='babbo'?'Verifica copertura trasporto · non presume chi guida':state==='mamma'?'Allenamento durante Casa Mamma · informativo':'Allenamento · gestione ragazzi da verificare';
+  const p=el('p');p.append(el('strong',[item.time,displayTitle(item)].filter(Boolean).join(' · ')),el('small',' · '+label));box.append(p);
+ }
+}
+function clockMinutes(h){if(!/^\d{2}:\d{2}$/.test(h||''))return NaN;const [hrs,min]=h.split(':').map(Number);return hrs*60+min;}
+function verifiedOverlaps(events){
+ const timed=events.filter(x=>!['tentative','workingElsewhere'].includes(availabilityOf(x))&&Number.isFinite(clockMinutes(x.time))&&clockMinutes(x.endTime)>clockMinutes(x.time));
+ const overlaps=[];
+ for(let i=0;i<timed.length;i++)for(let j=i+1;j<timed.length;j++){
+  const a=timed[i],b=timed[j];
+  if(a.uid&&a.uid===b.uid)continue;
+  if(clockMinutes(a.time)<clockMinutes(b.endTime)&&clockMinutes(b.time)<clockMinutes(a.endTime))overlaps.push([a,b]);
+ }
+ return overlaps;
+}
+function renderConflicts(data){
+ const pairs=verifiedOverlaps(data.events);if(!pairs.length)return;
+ const box=contentCard('Sovrapposizioni orarie verificate','full');
+ for(const [a,b] of pairs.slice(0,6))msg(box,displayTitle(a)+' ('+a.time+'–'+a.endTime+') e '+displayTitle(b)+' ('+b.time+'–'+b.endTime+').');
 }
 function renderOrganizational({birthday,custody}){
  if(!birthday.length&&!custody.length)return;
@@ -86,15 +135,33 @@ function snapshotItems(row){
 function goodArchive(row){
  return !!row&&['microsoft','google','icloud','tasks'].every(k=>{const s=Object.values(row.payload?.[k]?.sources||{});return s.length&&s.every(v=>v==='ok');});
 }
+async function loadFutureRange(dates){
+ const today=romeDate(), startDate=dates.find(day=>day>=today),endDate=addDays(dates.at(-1),1);
+ if(!startDate||startDate>=addDays(today,14)||busySources()||weekLegacy)return null;
+ const cappedEnd=endDate>addDays(today,14)?addDays(today,14):endDate;
+ const range={startDate,endDate:cappedEnd};
+ const providers=['cockpit-calendar','cockpit-google-calendar','cockpit-icloud-calendar'];
+ let reports;weekReadActive=true;
+ try{reports=await Promise.allSettled(providers.map(p=>api('/functions/v1/'+p,'POST',range)));}
+ finally{weekReadActive=false;if(active==='Impostazioni')render();}
+ const typed=reports.map(r=>r.status==='fulfilled'&&r.value?.range?.startDate===range.startDate&&r.value?.range?.endDate===range.endDate&&Array.isArray(r.value?.agenda)?r.value:null);
+ if(!typed.some(Boolean)){if(reports.some(r=>r.status==='fulfilled'&&Array.isArray(r.value?.agenda)&&!r.value.range))weekLegacy=true;return null;} // Legacy endpoints may ignore the range.
+ const keys=[['Microsoft'],['Google 1','Google 2'],['iCloud']];
+ const complete=typed.every((v,i)=>v&&keys[i].every(k=>v.sources?.[k]==='ok'));
+ return {range,complete,agenda:typed.filter(Boolean).flatMap(v=>v.agenda).filter(x=>dateKey(x?.dueDate)&&x.dueDate>=range.startDate&&x.dueDate<range.endDate)};
+}
 async function loadWeek(){
  const user=session;if(!user)return;
  const days=weekDates(romeDate(),weekOffset),key=days[0];if(weekKey===key&&weekStatus==='loading')return;
- weekKey=key;weekStatus='loading';weekRows=[];
+ weekKey=key;weekStatus='loading';weekRows=[];weekLive=null;
  const q=new URLSearchParams({select:'report_date,payload',limit:'7'});
  q.append('report_date','gte.'+key);q.append('report_date','lte.'+days[6]);
  if(active==='Agenda')render();
- try{const r=await api('/rest/v1/cockpit_agenda_snapshots?'+q);if(user!==session||weekKey!==key)return;weekRows=Array.isArray(r)?r:[];weekStatus='ready';}
- catch{if(user!==session||weekKey!==key)return;weekStatus='error';}
+ const [stored,live]=await Promise.allSettled([api('/rest/v1/cockpit_agenda_snapshots?'+q),loadFutureRange(days)]);
+ if(user!==session||weekKey!==key)return;
+ weekRows=stored.status==='fulfilled'&&Array.isArray(stored.value)?stored.value:[];
+ weekStatus=stored.status==='fulfilled'?'ready':'error';
+ weekLive=live.status==='fulfilled'?live.value:null;
  if(active==='Agenda')render();
 }
 function renderToday(){
@@ -112,6 +179,8 @@ function renderToday(){
  if(waiting.length)agendaRows(contentCard('In attesa','narrow'),waiting,'','waiting');
  if(report!==demo&&report.date===today&&report.decisions?.length)rows(contentCard('Da decidere','narrow'),report.decisions);
  renderOrganizational(data);
+ renderFamilyChecks(data);
+ renderConflicts(data);
  const go=contentCard('Pianifica con più contesto','full');
  btn('Apri Agenda',()=>navigate('Agenda'),go);btn('Apri Briefing',()=>navigate('Briefing'),go).className='brief-link';
 }
@@ -128,23 +197,33 @@ function renderWeek(){
  const edition=reports.find(r=>/^\d{4}-\d{2}-\d{2}$/.test(r?.date||'')&&r.date<=today&&r.date>=addDays(today,-7)&&r.weekAgenda&&typeof r.weekAgenda==='object');
  const dayEdition=day=>Object.hasOwn(edition?.weekAgenda||{},day)&&Array.isArray(edition.weekAgenda[day]);
  const editionItems=day=>dayEdition(day)?unifiedAgenda(day,[{date:day,agenda:edition.weekAgenda[day]}],null):[];
- const records=day=>day===today?unifiedAgenda():saved.has(day)?snapshotItems(saved.get(day)):editionItems(day);
- if(edition)msg(box,'Giorni futuri, se presenti: da istantanea del '+dateAt(edition.date,{day:'numeric',month:'long'})+'. Non è una sincronizzazione in tempo reale.');
+ const covered=day=>weekLive&&day>=weekLive.range.startDate&&day<weekLive.range.endDate;
+ const records=day=>{
+  const fallback=day===today?unifiedAgenda():saved.has(day)?snapshotItems(saved.get(day)):editionItems(day);
+  if(!covered(day))return fallback;
+  const fresh=weekLive.agenda.filter(x=>x.dueDate===day);
+  return unifiedAgenda(day,[{date:day,agenda:weekLive.complete?fresh.concat(fallback.filter(x=>itemType(x)==='task')):fresh.concat(fallback)}],null);
+ };
+ if(weekLive)msg(box,weekLive.complete?'Calendari letti all’apertura. Vallina esclusa. Le scadenze Todoist restano l’ultima istantanea disponibile.':'Lettura parziale: alcune fonti non hanno restituito l’intervallo richiesto. Non equivale a disponibilità.');
+ if(weekStatus!=='loading')btn('Aggiorna settimana',loadWeek,box);
+ if(edition&&!weekLive?.complete)msg(box,'Giorni futuri, se presenti: da istantanea del '+dateAt(edition.date,{day:'numeric',month:'long'})+'. Non è una sincronizzazione in tempo reale.');
  for(const day of dates){
-  const data=records(day), known=day===today?(sourceGroups().some(g=>g.feed?.date===today)||report.date===today):saved.has(day)||dayEdition(day);
+  const data=records(day), known=day===today?(sourceGroups().some(g=>g.feed?.date===today)||report.date===today):saved.has(day)||dayEdition(day)||covered(day);
   const b=btn('',()=>{selectedDay=day;render();},tiles);b.className='day';b.setAttribute('aria-pressed',String(day===selectedDay));
-  const subtitle=known?(numberOfCalendarItems(data)+' app. '+(day!==today&&dayEdition(day)&&!saved.has(day)?'· istantanea':day!==today&&!goodArchive(saved.get(day))?'· parziale':'')):(weekStatus==='loading'?'Caricamento…':day>today?'Futuro non sincronizzato':'Dati assenti');
+  const subtitle=known?(numberOfCalendarItems(data)+' app. '+(covered(day)?(weekLive.complete?'· aggiornati':'· parziale'):day!==today&&dayEdition(day)&&!saved.has(day)?'· istantanea':day!==today&&!goodArchive(saved.get(day))?'· parziale':'')):(weekStatus==='loading'?'Caricamento…':day>today?'Futuro non sincronizzato':'Dati assenti');
   b.append(el('strong',dateAt(day,{weekday:'short',day:'numeric'})),el('small',subtitle));
  }
  if(weekStatus==='error'){msg(box,'Archivio della settimana non disponibile.');btn('Riprova',loadWeek,box);}
  const isToday=selectedDay===today, row=saved.get(selectedDay);
- if(!isToday&&!row&&!dayEdition(selectedDay)){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
- if(!isToday&&!row&&dayEdition(selectedDay)){const n=el('p','Istantanea del briefing: copertura parziale. Verifica gli orari prima di fissare un nuovo impegno.');n.className='callout';$('content').append(n);}
+ if(!isToday&&!row&&!dayEdition(selectedDay)&&!covered(selectedDay)){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
+ if(!isToday&&!row&&dayEdition(selectedDay)&&!covered(selectedDay)){const n=el('p','Istantanea del briefing: copertura parziale. Verifica gli orari prima di fissare un nuovo impegno.');n.className='callout';$('content').append(n);}
  const data=partition(records(selectedDay));
  const {events,tasks}=data;
  agendaRows(contentCard(dateAt(selectedDay,{dateStyle:'full'}),'wide'),events,'Nessun appuntamento nei dati disponibili.');
  agendaRows(contentCard('Scadenze','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
  renderOrganizational(data);
+ renderFamilyChecks(data);
+ renderConflicts(data);
 }
 const editorialGroups=[
  ['Lavoro',[['cyber','Cybersecurity'],['enterprise','IT Enterprise e AI'],['industry','Industria e operations']]],
@@ -183,6 +262,8 @@ function renderBrief(){
    agendaRows(contentCard('Appuntamenti'+suffix,'wide'),data.events,'Nessun appuntamento nei dati disponibili.');
    agendaRows(contentCard('Scadenze'+suffix,'narrow'),data.tasks,'Nessuna scadenza nei dati disponibili.','task');
    renderOrganizational(data);
+   renderFamilyChecks(data);
+   renderConflicts(data);
   }
  }
  for(const [name,sections] of editorialGroups)if(briefPane===name){
