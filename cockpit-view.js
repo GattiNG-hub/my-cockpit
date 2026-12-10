@@ -22,12 +22,40 @@ function sourceNotice(){
  const box=el('div',message.trim());box.className='callout';box.setAttribute('role','note');$('content').append(box);
 }
 function displayTitle(x){return typeof x?.title==='string'&&x.title.trim()?x.title:'Senza titolo';}
-function itemType(x){if(/^todoist$/i.test(x.source||'')||x.kind==='task')return 'task';return x.kind==='waiting'?'waiting':'event';}
+function organizationType(x){
+ const key=value=>typeof value==='string'?value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '):'';
+ // Identify the calendar, never infer from a title containing "compleanno" or "babbo".
+ const names=[key(x.calendar),key(x.calendarName),...['source'].map(k=>key(x[k]).replace(/^(google(?: [12])?|icloud(?: calendar)?)\s*(?:[:·–-]\s*|\s+)/,'').trim())];
+ if(names.includes('compleanni da ricordare'))return 'birthday';
+ if(names.includes('babbo e mamma'))return 'custody';
+ return null;
+}
+function itemType(x){
+ const info=organizationType(x);
+ if(info)return info;
+ if(/^todoist$/i.test(x.source||'')||x.kind==='task')return 'task';
+ return x.kind==='waiting'?'waiting':'event';
+}
 function partition(items){
- const events=[],tasks=[],waiting=[];
- for(const x of items){if(!x||typeof x!=='object')continue;({event:events,task:tasks,waiting})[itemType(x)].push(x);}
+ const events=[],tasks=[],waiting=[],birthday=[],custody=[];
+ for(const x of items){if(!x||typeof x!=='object')continue;({event:events,task:tasks,waiting,birthday,custody})[itemType(x)].push(x);}
  events.sort((a,b)=>(a.time||'00:00').localeCompare(b.time||'00:00'));
- return {events,tasks,waiting};
+ return {events,tasks,waiting,birthday,custody};
+}
+function renderOrganizational({birthday,custody}){
+ if(!birthday.length&&!custody.length)return;
+ const box=contentCard('Contesto familiare · non occupa l’agenda','full');
+ if(custody.length){
+  const names=[...new Set(custody.map(displayTitle))];
+  const value=names.length===1?({
+    'casa babbo':'Casa Babbo · gestione ragazzi da te',
+    'casa mamma':'Casa Mamma · gestione ragazzi non a tuo carico'
+  })[names[0].toLowerCase().trim()]||names[0]:names.join(' / ')+' · verifica il passaggio';
+  const p=el('p');p.append(el('strong','Gestione ragazzi: '),document.createTextNode(value));box.append(p);
+ }
+ if(birthday.length){
+  const p=el('p');p.append(el('strong','Compleanni da ricordare: '),document.createTextNode([...new Set(birthday.map(displayTitle))].join(', ')));box.append(p);
+ }
 }
 function contentCard(title,style='full'){
  const box=card(title);box.classList.add(style);return box;
@@ -72,7 +100,8 @@ async function loadWeek(){
 function renderToday(){
  if(!session){msg(contentCard('La tua giornata privata'),authReady?'Accedi per vedere appuntamenti, scadenze e prossime azioni.':'Ripristino dell’accesso in corso.');return;}
  sourceNotice();
- const today=romeDate(), {events,tasks,waiting}=partition(unifiedAgenda().concat(waitingProjects));
+ const today=romeDate(), data=partition(unifiedAgenda().concat(waitingProjects));
+ const {events,tasks,waiting}=data;
  const upcoming=events.find(x=>x.time&&x.time>=currentTime());
  const top=el('article');top.className='full next';const eyebrow=el('p',upcoming?'PROSSIMO · '+upcoming.time:'PROSSIMO IMPEGNO');eyebrow.className='eyebrow';
  top.append(eyebrow,el('h3',upcoming?displayTitle(upcoming):'Nessun altro appuntamento con orario nei dati disponibili'));
@@ -82,6 +111,7 @@ function renderToday(){
  agendaRows(contentCard('Da fare','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
  if(waiting.length)agendaRows(contentCard('In attesa','narrow'),waiting,'','waiting');
  if(report!==demo&&report.date===today&&report.decisions?.length)rows(contentCard('Da decidere','narrow'),report.decisions);
+ renderOrganizational(data);
  const go=contentCard('Pianifica con più contesto','full');
  btn('Apri Agenda',()=>navigate('Agenda'),go);btn('Apri Briefing',()=>navigate('Briefing'),go).className='brief-link';
 }
@@ -110,9 +140,11 @@ function renderWeek(){
  const isToday=selectedDay===today, row=saved.get(selectedDay);
  if(!isToday&&!row&&!dayEdition(selectedDay)){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
  if(!isToday&&!row&&dayEdition(selectedDay)){const n=el('p','Istantanea del briefing: copertura parziale. Verifica gli orari prima di fissare un nuovo impegno.');n.className='callout';$('content').append(n);}
- const {events,tasks}=partition(records(selectedDay));
+ const data=partition(records(selectedDay));
+ const {events,tasks}=data;
  agendaRows(contentCard(dateAt(selectedDay,{dateStyle:'full'}),'wide'),events,'Nessun appuntamento nei dati disponibili.');
  agendaRows(contentCard('Scadenze','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
+ renderOrganizational(data);
 }
 const editorialGroups=[
  ['Lavoro',[['cyber','Cybersecurity'],['enterprise','IT Enterprise e AI'],['industry','Industria e operations']]],
@@ -150,6 +182,7 @@ function renderBrief(){
    const suffix=current?' · oggi':' · '+report.date;
    agendaRows(contentCard('Appuntamenti'+suffix,'wide'),data.events,'Nessun appuntamento nei dati disponibili.');
    agendaRows(contentCard('Scadenze'+suffix,'narrow'),data.tasks,'Nessuna scadenza nei dati disponibili.','task');
+   renderOrganizational(data);
   }
  }
  for(const [name,sections] of editorialGroups)if(briefPane===name){
