@@ -19,15 +19,6 @@ Deno.serve(async (req) => {
  const request=async(url:string,init:RequestInit)=>{const r=await fetch(url,{...init,signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error("HTTP "+r.status);return await r.json()};
  const period=(date:string,time:string,labels:string[])=>date<today?"Arretrati":time?(time<"13:00"?"Mattina":"Pomeriggio"):labels.some(x=>["Mattina","AM – Mattina"].includes(x))?"Mattina":labels.some(x=>["Pomeriggio","PM – Pomeriggio"].includes(x))?"Pomeriggio":"Senza orario";
  try{
- const key=Deno.env.get("LINEAR_API_KEY");if(!key)throw Error("Secret missing");
- let cursor=null;let count=0;do{
- const j=await request("https://api.linear.app/graphql",{method:"POST",headers:{Authorization:key,"Content-Type":"application/json"},body:JSON.stringify({query:"query($cursor:String){viewer{assignedIssues(first:50,after:$cursor){nodes{identifier title dueDate url state{type} labels{nodes{name}}} pageInfo{hasNextPage endCursor}}}}",variables:{cursor}})});
- if(j.errors||!j.data?.viewer?.assignedIssues)throw Error("GraphQL error");const p=j.data.viewer.assignedIssues;
- for(const x of p.nodes){if(!x.dueDate||x.dueDate>today||["completed","canceled"].includes(x.state?.type))continue;agenda.push({title:x.identifier+" · "+x.title,scope:"Consulenza",period:period(x.dueDate,"",x.labels.nodes.map((l:{name:string})=>l.name)),dueDate:x.dueDate,source:"Linear",url:x.url});}
- cursor=p.pageInfo.hasNextPage?p.pageInfo.endCursor:null;count++;
- }while(cursor&&count<20);sources.Linear=cursor?"partial":"ok";
- }catch(e){sources.Linear="unavailable";console.warn("Linear diagnostic:",e instanceof Error?e.message:"Unknown error");}
- try{
  const key=Deno.env.get("TODOIST_API_KEY");if(!key)throw Error("Secret missing");let cursor=null;let count=0;do{
  const u=new URL("https://api.todoist.com/api/v1/tasks");u.searchParams.set("limit","100");if(cursor)u.searchParams.set("cursor",cursor);
  const j=await request(u.href,{headers:{Authorization:"Bearer "+key}});if(!Array.isArray(j.results))throw Error("Unexpected response");
