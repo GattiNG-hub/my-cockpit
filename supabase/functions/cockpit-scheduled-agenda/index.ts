@@ -5,16 +5,62 @@ async function cockpit_tasks(url:string,owner:string){
 
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const agenda:object[]=[];const sources:Record<string,string>={};
- const request=async(url:string,init:RequestInit)=>{const r=await fetch(url,{...init,signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error("HTTP "+r.status);return await r.json()};
+ const deadline = Date.now() + 45000;
+ let failure = "unexpected_response";
+ let pages = 0;
+ const request = async (url: string, init: RequestInit) => {
+   for (let attempt = 1; attempt <= 3; attempt++) {
+     const remaining = deadline - Date.now();
+     if (remaining <= 0) {
+       failure = "time_budget";
+       break;
+     }
+     let response: Response | undefined;
+     let retryDelay = 500 * 2 ** (attempt - 1);
+     try {
+       response = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.min(remaining, 10000)) });
+     } catch (error) {
+       failure = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+         ? "timeout" : "network";
+     }
+     if (response?.ok) {
+       failure = "invalid_response";
+       return await response.json();
+     }
+     if (response) {
+       failure = "http_" + response.status;
+       const retryable = [408, 429, 500, 502, 503, 504].includes(response.status);
+       if (!retryable) break;
+       const header = response.headers.get("Retry-After");
+       if (header) {
+         const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+         if (Number.isFinite(delay)) retryDelay = Math.max(retryDelay, delay);
+       } else if (response.status === 429) {
+         const error = await response.json().catch(() => null);
+         const seconds = error?.error_extra?.retry_after;
+         if (typeof seconds === "number" && Number.isFinite(seconds)) {
+           retryDelay = Math.max(retryDelay, seconds * 1000);
+         }
+       }
+     }
+     if (attempt === 3 || retryDelay >= deadline - Date.now()) break;
+     console.warn("Scheduled Todoist retry", { reason: failure, attempt });
+     await new Promise(resolve => setTimeout(resolve, retryDelay));
+   }
+   throw Error("Todoist request failed");
+ };
  const period=(date:string,time:string,labels:string[])=>date<today?"Arretrati":time?(time<"13:00"?"Mattina":"Pomeriggio"):labels.some(x=>["Mattina","AM – Mattina"].includes(x))?"Mattina":labels.some(x=>["Pomeriggio","PM – Pomeriggio"].includes(x))?"Pomeriggio":"Senza orario";
  try{
- const key=Deno.env.get("TODOIST_API_KEY");if(!key)throw Error("Secret missing");let cursor=null;let count=0;do{
+ const key=Deno.env.get("TODOIST_API_KEY");if(!key){failure="missing_configuration";throw Error("Todoist configuration unavailable");}let cursor=null;let count=0;do{
  const u=new URL("https://api.todoist.com/api/v1/tasks");u.searchParams.set("limit","100");if(cursor)u.searchParams.set("cursor",cursor);
  const j=await request(u.href,{headers:{Authorization:"Bearer "+key}});if(!Array.isArray(j.results))throw Error("Unexpected response");
  for(const x of j.results){if(!x.due?.date||x.is_completed||x.checked)continue;let date=x.due.date.slice(0,10),time="";const dt=x.due.datetime|| (x.due.date.includes("T")?x.due.date:null);if(dt){const d=new Date(dt);if(!Number.isNaN(d.valueOf())){date=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);time=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d);}}if(date>today)continue;agenda.push({title:x.content,scope:"Personale",period:period(date,time,x.labels||[]),time,dueDate:date,source:"Todoist",url:"https://app.todoist.com/app/task/"+encodeURIComponent(x.id)});}
- cursor=j.next_cursor;count++;
+ cursor=j.next_cursor;count++;pages++;
  }while(cursor&&count<20);sources.Todoist=cursor?"partial":"ok";
- }catch{sources.Todoist="unavailable";}
+ }catch{
+   sources.Todoist = pages ? "partial" : "unavailable";
+   console.warn("Scheduled Todoist unavailable", { reason: failure, pages });
+ }
  return reply(200,{date:today,agenda,sources});
 
 }
