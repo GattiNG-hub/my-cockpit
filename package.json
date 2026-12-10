@@ -1,0 +1,17 @@
+{
+  "name": "my-cockpit-zero",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "build:auth": "esbuild cockpit-auth-entry.mjs --bundle --platform=browser --target=safari16,chrome109 --format=iife --global-name=CockpitAuth --minify --legal-comments=inline --outfile=vendor/cockpit-auth.js"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/auth-js": "2.120.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jsdom": "31.1.0"
+  },
+  "private": true
+}
