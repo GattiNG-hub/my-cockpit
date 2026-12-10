@@ -5,6 +5,7 @@ const { JSDOM } = require('jsdom');
 
 const shell = fs.readFileSync('index.html', 'utf8');
 const view = fs.readFileSync('cockpit-view.js', 'utf8');
+const operations = fs.readFileSync('cockpit-operations.js', 'utf8');
 const inline = shell.split('<script>')[1].split('</script>')[0];
 const bundle = fs.readFileSync('vendor/cockpit-auth.js', 'utf8');
 const origin = 'https://example.test/my-cockpit/';
@@ -21,6 +22,7 @@ const read = async (probe) => {
 test('Cockpit access survives a fresh window, renews and clears on logout',async t=>{
   const storage=new Map();
   const requests=[];
+  let enableLiveRange=false;
   const views=[];
   t.after(()=>views.forEach(w=>w.close()));
   const open=()=>{
@@ -45,6 +47,13 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
         const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);const next=d.toISOString().slice(0,10);
         return json([{payload:{date:day, editorial:{cyber:{state:'ok',items:[{title:'Notizia sintetica'}]},nis2:{state:'not_checked',note:'Verifica normativa incompleta'}},weekAgenda:{[next]:[{title:'Evento futuro sintetico',time:'10:00',dueDate:next,source:'Microsoft NG'}]}}}]);
       }
+      if(enableLiveRange&&/\/functions\/v1\/cockpit-(calendar|google-calendar|icloud-calendar)$/.test(u.pathname)){
+        const range=JSON.parse(init.body);
+        const dt=new Date(range.startDate+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()+1);const next=dt.toISOString().slice(0,10);
+        if(u.pathname.endsWith('/cockpit-calendar'))return json({range,sources:{Microsoft:'ok'},agenda:[{title:'Collegamento diretto',time:'09:00',endTime:'10:00',dueDate:next,source:'Microsoft NG'}]});
+        if(u.pathname.endsWith('/cockpit-google-calendar'))return json({range,sources:{'Google 1':'ok','Google 2':'ok'},agenda:[{title:'[NG] Partita verificata',time:'09:30',endTime:'10:30',dueDate:next,source:'Google FamigliaGatti'}]});
+        return json({range,sources:{iCloud:'ok'},agenda:[{title:'Casa Mamma',dueDate:next,source:'iCloud Babbo e Mamma'}]});
+      }
       if(u.pathname==='/rest/v1/cockpit_project_items')return json([{title:'Attesa conferma sintetica',status:'In attesa'}]);
       if(u.pathname==='/rest/v1/cockpit_agenda_snapshots'){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',dateStyle:'short'}).format(new Date());
@@ -52,7 +61,10 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
           microsoft:{sources:{Microsoft:'ok'},agenda:[{title:'Riunione sintetica',time:'23:59',period:'Pomeriggio',source:'Microsoft NG'}]},
           google:{sources:{'Google 1':'ok','Google 2':'ok'},agenda:[
             {title:'Compleanno di prova',time:'23:55',source:'Google Compleanni da ricordare',uid:'shared-id'},
-            {title:'Cena di compleanno reale',time:'23:57',source:'Google FamigliaGatti',uid:'shared-id'}
+            {title:'[NG] Cena di compleanno reale',time:'23:57',source:'Google FamigliaGatti',uid:'shared-id'},
+            {title:'[LAURA] Studio',time:'22:15',source:'Google FamigliaGatti'},
+            {title:'Allenamento Franci',time:'18:00',source:'Google FamigliaGatti'},
+            {title:'Cena senza tag',time:'19:30',source:'Google FamigliaGatti'}
           ]},
           icloud:{sources:{iCloud:'ok'},agenda:[{title:'Casa Mamma',source:'iCloud Babbo e Mamma'}]},
           tasks:{sources:{Todoist:'ok'},agenda:[{title:'Scadenza sintetica',source:'Todoist',dueDate:day}]}
@@ -62,7 +74,7 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
     };
     w.CockpitZero={start:()=>({hasDraft:()=>false,captureSiri:()=>false,clear:()=>{}})};
     w.eval(bundle);
-    w.eval(view+'\n'+inline);
+    w.eval(view+'\n'+operations+'\n'+inline);
     return w;
   };
   const status=w=>w.document.getElementById('cloudStatus').textContent;
@@ -84,6 +96,11 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   assert.match(context.textContent,/Casa Mamma/);
   assert.doesNotMatch(articles.find(a=>a.textContent.startsWith('Appuntamenti')).textContent,/Compleanno di prova|Casa Mamma/);
   assert.match(articles.find(a=>a.textContent.startsWith('Appuntamenti')).textContent,/Cena di compleanno reale/);
+  assert.doesNotMatch(articles.find(a=>a.textContent.startsWith('Appuntamenti')).textContent,/Cena senza tag|Allenamento Franci|Studio/);
+  const family=articles.find(a=>a.textContent.startsWith('Da verificare e informativi'));
+  assert.match(family.textContent,/Cena senza tag · Partecipazione da verificare/);
+  assert.match(family.textContent,/Allenamento Franci · Allenamento durante Casa Mamma/);
+  assert.match(family.textContent,/Studio · Informativo/);
   assert.doesNotMatch(articles.find(a=>a.classList.contains('next')).textContent,/Compleanno di prova|Casa Mamma/);
   assert.doesNotMatch(content(),/Sincronizza tutte|Disponibilità parziale/);
   const nav=name=>[...first.document.querySelectorAll('nav button')].find(x=>x.textContent===name).click();
@@ -103,6 +120,14 @@ test('Cockpit access survives a fresh window, renews and clears on logout',async
   first.document.getElementById('settings').click();
   assert.ok(first.document.querySelector('#content details.diagnostics'));
   assert.equal(first.document.querySelector('#content details.diagnostics').open,false);
+  nav('Oggi');
+  enableLiveRange=true;
+  nav('Agenda');
+  const refresh=()=>[...first.document.querySelectorAll('#content button')].find(x=>x.textContent==='Aggiorna settimana');
+  await read(()=>refresh());refresh().click();
+  await read(()=>content().includes('Calendari letti all’apertura'));
+  const nextTile=[...first.document.querySelectorAll('.day')].find(x=>/2 app. · aggiornati/.test(x.textContent)&&x.getAttribute('aria-pressed')!=='true');
+  if(nextTile){nextTile.click();assert.match(content(),/Partita verificata/);assert.match(content(),/Sovrapposizioni orarie verificate/);assert.match(content(),/Casa Mamma/);}
   nav('Oggi');
   assert.ok(!JSON.stringify([...storage]).includes('fixture-password-never-stored'));
   first.close();
