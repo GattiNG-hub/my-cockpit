@@ -1,2 +1,33 @@
-# my-cockpit
-Personal Executive Dashboard
+# My Cockpit Zero
+
+[Cockpit](https://gatting-hub.github.io/my-cockpit/) · GitHub Pages per l’interfaccia, Supabase per accesso, dati privati e funzioni server.
+
+## My Projects Zero
+
+Accedi al Cockpit e apri **My Projects Zero**. Puoi creare, aggiornare e archiviare progetti, aggiungere attività e aggiornare stato e scadenza. Le voci migrate mostrano i dati di origine, inclusi identificativi, relazioni e metadati disponibili. Progetti e attività sono visibili solo al loro proprietario.
+
+## My Ideas Zero
+
+Apri **My Ideas Zero**, scrivi un testo e controlla l’intenzione proposta. Puoi modificarla prima di salvare. I prefissi «ricordami», «azione» o «Todoist» suggeriscono un’azione, «decisione» suggerisce una decisione, e «fonte» o un URL suggeriscono un riferimento. Il resto resta un’idea. La classificazione avviene nel browser.
+
+Per un’azione salvata, apri la voce e scegli **Invia a Todoist**. La funzione invia solo il testo dell’azione autorizzata alla Inbox Todoist, usando il segreto già configurato nel progetto Supabase. Se l’invio si interrompe, **Riprova l’invio** riusa l’identificativo della stessa operazione. Se il tentativo risale a oltre 13 giorni prima, confronta l’azione con la Inbox prima di creare una nuova voce.
+
+### Acquisizione con Siri
+
+1. Su iPhone, crea in **Comandi Rapidi** un comando chiamato **Registra idea Cockpit**.
+2. Aggiungi **Detta testo** e imposta l’italiano. Aggiungi **Codifica URL** sull’output di **Detta testo**.
+3. Aggiungi un’azione **URL** con `https://gatting-hub.github.io/my-cockpit/#siri=` seguito dalla variabile del testo codificato. Aggiungi **Apri URL**.
+4. Di’ «Ehi Siri, Registra idea Cockpit». Il testo apre una bozza in **My Ideas Zero**. Accedi al Cockpit se richiesto. Rivedi il testo e l’intenzione, quindi salva.
+
+Il frammento viene rimosso dall’indirizzo appena il Cockpit lo legge. Il browser lo mantiene come bozza finché salvi o esci. Il testo salvato va a Supabase. L’acquisizione vocale usa la dettatura di Apple.
+
+## Distribuzione e collaudo
+
+1. Applica la migrazione `supabase/migrations/004_projects_ideas.sql` e verifica l’isolamento per proprietario.
+2. Distribuisci `cockpit-ideas-dispatch` mantenendo le protezioni di autenticazione delle funzioni private. Usa i valori esistenti di `COCKPIT_OWNER_ID` e `TODOIST_API_KEY` in Supabase. La funzione verifica il proprietario prima di usare i privilegi server.
+3. Importa il progetto sorgente e i relativi elementi tramite un canale amministrativo privato. Verifica gli identificativi e i contenuti per progetto, compresi elementi archiviati, risorse, milestone e relazioni. Mantieni intatta la fonte finché questi controlli sono completati.
+4. Collauda un’idea scritta, una dettata da Siri su iPhone, la riclassificazione e l’invio a Todoist. Dopo un nuovo accesso verifica che progetti e idee restino disponibili. Ripeti un invio e verifica che la Inbox contenga una sola attività.
+5. Verifica Groq con il test sintetico, Todoist manuale e programmato, Microsoft NG e le letture Google e iCloud. Per il controllo automatico, confronta il run effettivo di `cockpit-agenda-sync` con l’istantanea della stessa esecuzione.
+6. Pubblica GitHub Pages dopo il collaudo, poi verifica l’interfaccia e i dati dal sito pubblicato.
+
+Google Calendar e iCloud operano in sola lettura. Vallina è esclusa. Groq riceve soltanto il messaggio fisso del controllo di connettività. I dati della migrazione, i token e i segreti vanno custoditi fuori dal repository pubblico.
