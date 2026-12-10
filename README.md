@@ -2,6 +2,13 @@
 
 [Cockpit](https://gatting-hub.github.io/my-cockpit/) · GitHub Pages per l’interfaccia, Supabase per accesso, dati privati e funzioni server.
 
+## Interfaccia
+
+- **Oggi**: prossimo appuntamento, agenda di oggi, attività con scadenza, e attese registrate nei progetti quando disponibili.
+- **Agenda**: vista settimanale con lettura delle istantanee private esistenti. I giorni futuri non caricati e i giorni senza istantanea non sono considerati liberi.
+- **Briefing**: sintesi, notizie, meteo e outfit, NIS2, revisione e archivio. I briefing storici sono datati e non spacciati per quello di oggi.
+- **Impostazioni → Diagnostica**: connessioni, sincronizzazione e strumenti di verifica. Il riepilogo copiabile comprende solo nomi delle fonti e stati; non include eventi, indirizzi, errori grezzi, token o credenziali.
+
 ## My Projects Zero
 
 Accedi al Cockpit e apri **My Projects Zero**. Puoi creare, aggiornare e archiviare progetti, aggiungere attività e aggiornare stato e scadenza. Le voci migrate mostrano i dati di origine, inclusi identificativi, relazioni e metadati disponibili. Progetti e attività sono visibili solo al loro proprietario.
