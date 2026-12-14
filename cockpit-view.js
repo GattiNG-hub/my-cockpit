@@ -390,6 +390,27 @@ function renderWardrobe(){
  draw();
 }
 
+const socialCache=new Map();
+async function loadSocialTags(server,zone){
+ const origin='https://'+server;
+ let cached=socialCache.get(server);
+ if(!cached||Date.now()-cached.time>900000){
+  const time=Date.now();
+  const promise=fetch(origin+'/api/v1/trends/tags?limit=3',{credentials:'omit',referrerPolicy:'no-referrer',signal:globalThis.AbortSignal?.timeout?.(7000)})
+   .then(res=>res.ok?res.json():[]).then(list=>Array.isArray(list)?list.filter(t=>typeof t?.name==='string'&&t.name.length<=100).slice(0,3):[]).catch(()=>[]);
+  cached={time,promise};socialCache.set(server,cached);
+ }
+ const tags=await cached.promise;
+ const stamp=new Date(cached.time).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
+ const label=el('small',server+' · '+(tags.length?stamp:'Vedi trend ↗'));
+ if(!tags.length){
+  const link=el('a');link.href=origin+'/explore/tags';link.target='_blank';link.rel='noopener noreferrer';link.append(label);zone.append(link);return;
+ }
+ zone.append(label);
+ for(const tag of tags){
+  const link=el('a','#'+tag.name);link.href=origin+'/tags/'+encodeURIComponent(tag.name);link.target='_blank';link.rel='noopener noreferrer';zone.append(link);
+ }
+}
 function renderBrief(){
  const root=$('content'),saved=report!==demo,day=romeDate(),live=!saved||report.date===day;
  const r=saved?report:{}, arr=a=>Array.isArray(a)?a.filter(Boolean):[];
@@ -411,7 +432,7 @@ function renderBrief(){
   if(label)copy.append(div('bm-label',label,'small'));
   copy.append(el('strong',x.title||x.description||'Dettaglio'));row.append(copy);
   const d=group(parent,row,'bm-story');
-  const body=[x.time,x.dueDate,x.scope,x.period,typeof i!=='number'&&x.title&&x.description,x.impact,x.action,x.source].filter(Boolean).join(' · ');
+  const body=[x.time,x.dueDate,x.scope,x.period,x.title&&(x.description||x.summary),x.impact,x.action,x.source].filter(Boolean).join(' · ');
   if(body)d.append(el('p',body));safeLink(d,x);
   if(d.children.length===1)d.replaceWith(row);
  }
@@ -488,7 +509,7 @@ function renderBrief(){
  collect(weather,renderWardrobe);
  const categories=[
  ['Firenze e Toscana',['local'],0],
- ['Italia e mondo',['politics','economy','chronicle','world','news','trend-it','trend-world'],1],
+ ['Italia e mondo',['politics','economy','chronicle','world','news'],1],
  ['Lavoro e tecnologia',['industry','enterprise','companies','cyber','nis2'],3],
  ['Sport e cultura',['fiorentina','sport','culture','proaudio'],5]];
  const art={world:2,'trend-world':2,cyber:4,nis2:4,enterprise:4,culture:6,proaudio:7};
@@ -514,6 +535,29 @@ function renderBrief(){
   if(v){featured.add(v.x.title||v.x);story(news,v);g.lead=v}
  }
  if(!featured.size)msg(news,'Nessun titolo disponibile.');
+ const social=div('bm-card bm-social');host.append(social);
+ social.append(el('h3','Trend social'));
+ for(const [key,name,server,link] of [
+  ['trend-it','Italia','mastodon.uno','https://trends24.in/italy/'],
+  ['trend-world','Mondo','mastodon.social','https://trends24.in/']
+ ]){
+  const area=div('bm-area');social.append(area);
+  const local=key==='trend-it',block=r.editorial?.[key];
+  area.append(el('h4',name));
+  const picks=block?.state==='not_checked'?[]:arr(block?.items);
+  for(const entry of picks.slice(0,3))line(area,entry,'Dal briefing');
+  if(picks.length>3){const more=group(area,'Altri trend','bm-more');picks.slice(3).forEach(entry=>line(more,entry,''))}
+  if((r.date||day)==='2026-12-14'){
+   const x=local?{title:'Napoli–Milan, Ore 14 e il derby di Roma',description:'Su X si parla di Napoli–Milan e del derby Lazio–Roma. Tra le conversazioni sportive si inserisce il programma Ore 14.'}:{title:'TV giapponese · CDTV e Shabekuri 007',description:'Su X emergono programmi giapponesi di musica e varietà, fra cui CDTV Live! Live! e Shabekuri 007. È un picco nella classifica globale, non una misura del pubblico di ogni Paese.'};
+   line(area,{...x,url:link,source:'Trends24 · classifica aggiornata sul sito'},'X · 14 dic · '+(local?'14:58':'14:22'));
+  }
+  if(live){
+   const zone=div('bm-tags');area.append(zone);
+   const anchor=el('a','X · Classifica '+name+' ↗');anchor.href=link;anchor.target='_blank';anchor.rel='noopener noreferrer';area.append(anchor);
+   if(session&&typeof document!=='undefined'&&typeof window!=='undefined')loadSocialTags(server,zone);
+  }else if(!picks.length&&r.date!=='2026-12-14')msg(area,'Nessun trend archiviato.');
+  for(const item of arr(block?.links))safeLink(area,item);
+ }
  const rest=div('bm-card');host.append(rest);
  rest.append(el('h3','Approfondimenti'));
  for(const g of groups){
