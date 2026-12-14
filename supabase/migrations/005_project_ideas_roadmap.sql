@@ -4,12 +4,12 @@ alter table public.cockpit_project_items drop constraint cockpit_project_items_k
 alter table public.cockpit_project_items add constraint cockpit_project_items_kind_check
   check (kind in ('issue','document','milestone','update','comment','resource','risk','kpi'));
 alter table public.cockpit_project_items
-  add column wbs_code text check (wbs_code ~ '^[1-9][0-9]{0,3}(\.[1-9][0-9]{0,3}){0,7}$' and kind = 'issue'),
-  add column likelihood smallint check (likelihood between 1 and 5 and kind = 'risk'),
-  add column impact smallint check (impact between 1 and 5 and kind = 'risk'),
-  add column kpi_target numeric check (kind = 'kpi'),
-  add column kpi_actual numeric check (kind = 'kpi'),
-  add column kpi_unit text check (length(kpi_unit) <= 40 and kind = 'kpi');
+  add column wbs_code text check (wbs_code is null or (wbs_code ~ '^[1-9][0-9]{0,3}(\.[1-9][0-9]{0,3}){0,7}$' and kind = 'issue')),
+  add column likelihood smallint check (likelihood is null or (likelihood between 1 and 5 and kind = 'risk')),
+  add column impact smallint check (impact is null or (impact between 1 and 5 and kind = 'risk')),
+  add column kpi_target numeric check (kpi_target is null or (kind = 'kpi')),
+  add column kpi_actual numeric check (kpi_actual is null or (kind = 'kpi')),
+  add column kpi_unit text check (kpi_unit is null or (length(kpi_unit) <= 40 and kind = 'kpi'));
 create unique index cockpit_project_wbs_code on public.cockpit_project_items (owner_id, project_id, wbs_code)
   where wbs_code is not null;
 grant insert (kind,wbs_code,likelihood,impact,kpi_target,kpi_actual,kpi_unit),
