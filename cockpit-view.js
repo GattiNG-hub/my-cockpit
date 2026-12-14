@@ -447,9 +447,9 @@ function renderBrief(){
  const actions=[],seen=new Set(first?[displayTitle(first).toLowerCase()]:[]);
  const add=(x,l)=>{if(!x)return;const k=String(x.title||x).toLowerCase().trim();if(!seen.has(k)){actions.push([x,l]);seen.add(k)}};
  const task=x=>add(x,x?.period==='Arretrati'?'Scaduta':x?.time?'Entro le '+x.time:'Da fare');
- task(todo.find(x=>x!==first));add(pri.find(x=>x!==first),'Priorità');add(dec[0],'Da decidere');
+ add(pri.find(x=>x!==first),'Priorità');task(todo.find(x=>x!==first));add(dec[0],'Da decidere');
  pri.forEach(x=>add(x,'Priorità'));todo.forEach(task);dec.forEach(x=>add(x,'Da decidere'));
- if(actions.length)plan.append(el('h3',live?'Da fare oggi':'Da fare'));
+ const titleRow=div('bm-title');plan.append(titleRow);if(actions.length)titleRow.append(el('h3',live?'Da fare oggi':'Da fare'));
  actions.slice(0,3).forEach(([x,l],i)=>line(plan,x,l,'0'+(i+1)));
  if(dec.length||pri.length||r.review?.length||r.risks?.length){
   const other=group(agenda,'Priorità, decisioni e revisione','bm-more');
@@ -457,7 +457,7 @@ function renderBrief(){
  }
  if(!first&&!actions.length)msg(agenda,'Nessuna attività nei dati disponibili.');
  if(data.custody.length||data.uncertain.length||data.birthday.length||r.risks?.length){
-  btn('Verifiche e promemoria  ↑',()=>{agenda.open=true;agenda.scrollIntoView({block:'start'})},plan).className='bm-link';
+  btn('Promemoria ↗',()=>{agenda.open=true;agenda.scrollIntoView({block:'start'})},titleRow).className='bm-link';
  }
  const w=live&&weatherNow?.date===day?weatherNow:null;
  const forecast=div('bm-forecast'),left=div('');
@@ -470,7 +470,7 @@ function renderBrief(){
  const outfit=arr(r.outfits)[0];
  if(outfit){
   const ids=wardrobeParts(String(outfit.description||outfit.title||outfit)).ids;
-  for(const id of [ids.find(i=>i<4),ids.find(i=>i>=4)].filter(Number.isInteger)){
+  for(const id of [ids.find(i=>i<4),ids.find(i=>[4,8,13].includes(i))??ids.find(i=>i>=4)].filter(Number.isInteger)){
    const pic=div('bm-look');pic.style.backgroundPosition=id%4*100/3+'% '+Math.floor(id/4)*100/3+'%';forecast.append(pic);
   }
  }
