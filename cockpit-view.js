@@ -426,7 +426,7 @@ function renderBrief(){
  }
  const data=partition(session?(live?unifiedAgenda().concat(waitingProjects):arr(r.agenda)):[]);
  const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
- const calls=live?waitingProjects.filter(t=>t.follow&&t.follow<=day).map(t=>({title:'Ricontatta '+(t.who||'il referente')+' · '+t.title,kind:'task',dueDate:t.follow,url:t.url,period:t.follow<day?'Arretrati':'Oggi'})):[];
+ const calls=live?waitingProjects.filter(t=>t.follow&&t.follow<=day).map(t=>({title:'Verifica risposta · '+(t.who||'Referente')+' · '+t.title,kind:'task',dueDate:t.follow,url:t.url,period:t.follow<day?'Arretrati':'Oggi'})):[];
  const todo=[...calls,...data.tasks.filter(x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x)))].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
  const runnable=x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x));const pri=arr(r.priorities).filter(runnable),dec=arr(r.decisions).filter(runnable);
  const hero=div('bm-hero'),intro=div('bm-intro');

@@ -132,10 +132,17 @@
     const title=String(t.title||'').replace(/^(?:\[[^\]]+\]\s*)?(?=\[(?:in attesa|delegat))/i,'').replace(/^[\s#@[]+/,'');
     const tags=[t.status,t.section,...(t.labels||[]),title].map(x=>String(x||'').trim().toLowerCase().replace(/[_-]+/g,' '));
     const delegated=tags.some(x=>/^(?:delegat[oaie]|delega|delegated|assegnat[oa] a)\b/.test(x))||/^delegat[oa] a\s*:/im.test(text);
-    if(!delegated&&!tags.some(x=>/^(?:in attesa|attesa risposta|attesa$|waiting|aspettando)\b/.test(x))&&!/^in attesa (di|da)\s*:/im.test(text))return null;
-    const contact=text.match(/^(?:referente|delegat[oa] a|in attesa da|da chi)\s*:\s*([^\n]+)/im)?.[1]?.trim();
+    if(!delegated&&!tags.some(x=>/^(?:in attesa|attesa risposta|attesa$|waiting|aspettando)\b/.test(x))&&!/^in attesa (di|da)\b/im.test(text))return null;
+    const contact=text.match(/^(?:referente|delegat[oa] a|in attesa da|da chi)\s*:\s*([^\n]+)/im)?.[1]?.trim()||text.match(/^in attesa (?:di (?:una )?(?:risposta|conferma|approvazione) )?da\s+([^.\n;]+)/im)?.[1]?.trim();
     const follow=text.match(/^(?:ricontatto|sollecito|follow[- ]?up)\s*:\s*(\d{4}-\d\d-\d\d|\d\d\/\d\d\/\d{4})/im)?.[1];
-    const d=follow?.includes('/')?follow.split('/').reverse().join('-'):follow;
+    let d=follow?.includes('/')?follow.split('/').reverse().join('-'):follow;
+    const natural=text.match(/(?:il\s+|ricontatto(?:\s+il)?[: ]+)(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?\s+è la data di ricontatto/i);
+    if(!d&&natural){
+      const month='gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ').indexOf(natural[2].toLowerCase())+1;
+      const mm=String(month).padStart(2,'0');
+      const year=natural[3]||(t.due_date?.slice(5,7)===mm?t.due_date.slice(0,4):'');
+      if(year&&month)d=year+'-'+mm+'-'+natural[1].padStart(2,'0');
+    }
     const valid=d&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
     return {kind:delegated?'Delegata':'In attesa',contact:contact||'',date:valid?d:''};
   }
@@ -453,7 +460,7 @@
           for(const p of subset){
             const button=el('button');button.className='pr-card';button.type='button';
             const title=el('span');title.className='pr-title';title.append(el('strong',p.name),el('span','›'));
-            const meta=el('small',[p.area==='DIGITALE'?'Personale':'',p.pairedLocal?'Todoist + Cockpit':p.source,p.archived?'Archiviato':p.status,p.plan.eligible.length+' eseguibili',p.plan.waiting.length?p.plan.waiting.length+' in attesa':'',p.end?'Fine '+dateLabel(p.end):''].filter(Boolean).join(' · '));
+            const meta=el('small',[p.area==='DIGITALE'?'Personale':'',p.pairedLocal?'Todoist + Cockpit':p.source,p.archived?'Archiviato':p.status,p.plan.eligible.length+(p.plan.eligible.length===1?' eseguibile':' eseguibili'),p.plan.waiting.length?p.plan.waiting.length+' in attesa':'',p.end?'Fine '+dateLabel(p.end):''].filter(Boolean).join(' · '));
             button.append(title,meta,actionBlock(p,false));button.onclick=()=>{selectedProject=p.id;redraw();window.scrollTo(0,0)};chooser.append(button);
           }
         }
@@ -543,7 +550,7 @@
             if(!bucket){bucket=el('div');bucket.append(el('h3','Poi'));projectPane.append(bucket)}
             if(!ready.has(task)&&bucket.tagName!=='DETAILS')bucket=details(projectPane,'Altre voci e struttura');
             const a=link(task.title,'task/'+encodeURIComponent(task.id));a.className='pr-task';
-            const note=[task.section,task.due_date,...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));bucket.append(a)
+            const note=[task.section,stamp(dueOf(task)),...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));bucket.append(a)
           }
           return;
         }
