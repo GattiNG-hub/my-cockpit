@@ -1,6 +1,6 @@
 /* Presentation only; calendar connections, authorization and sync endpoints stay unchanged. */
 let weekOffset=0, selectedDay='', weekKey='', weekRows=[], weekStatus='idle', weekLive=null, weekReadActive=false, weekLegacy=false;
-let briefPane='Cosa cambia';
+
 const sourceGroups=()=>[
   {label:'Todoist', feed:liveTasks, error:taskError, expected:['Todoist'], sync:syncTasks},
   {label:'Outlook NG',feed:liveCalendar,error:calendarError,expected:['Microsoft'],sync:syncCalendar},
@@ -314,8 +314,7 @@ function renderChanges(){
  fold(more,'Già presenti',steady.filter(v=>!follow.includes(v)));
  if(!previous)unknown.slice(0,3).forEach(v=>item(box,v));
  fold(more,previous?'Senza confronto':'Altre voci',previous?unknown:unknown.slice(3));
- const links=el('div');links.className='toolbar compact';more.append(links);
- for(const name of ['Sintesi','Meteo e outfit','NIS2','Archivio'])btn(name,()=>{briefPane=name;render();},links);
+
 }
 const wardrobeState=new WeakMap();
 function wardrobeParts(text){
@@ -389,38 +388,147 @@ function renderWardrobe(){
 }
 
 function renderBrief(){
- const a=contentCard('Briefing');a.classList.add('brief-top');
- const groups=['Cosa cambia','Sintesi','Lavoro','Italia','Mondo','Sport','Radar','Trend','Meteo e outfit','NIS2','Revisione','Archivio'];
- msg(a,report===demo?'Nessuna edizione importata.':report.date===romeDate()?'Edizione di oggi':'Archivio · '+report.date+' (non è il briefing di oggi)');
- if(report!==demo&&report.coverageNote)msg(a,report.coverageNote);
- const tabs=el('div');tabs.className='toolbar compact';tabs.setAttribute('aria-label','Sezioni del briefing');a.append(tabs);
- for(const name of groups){const b=btn(name,()=>{briefPane=name;render();},tabs);b.setAttribute('aria-pressed',String(briefPane===name));}
- if(briefPane==='Cosa cambia')renderChanges();
- if(briefPane==='Sintesi'){
-  rows(contentCard('Da non perdere','wide'),report===demo?[]:report.priorities);
-  rows(contentCard('Decisioni da prendere','narrow'),report===demo?[]:report.decisions);
-  if(session){
-   const current=report===demo||report.date===romeDate();
-   const data=partition(current?unifiedAgenda():report.agenda||[]);
-   const suffix=current?' · oggi':' · '+report.date;
-   agendaRows(contentCard('Appuntamenti'+suffix,'wide'),data.events,'Nessun appuntamento nei dati disponibili.');
-   agendaRows(contentCard('Scadenze'+suffix,'narrow'),data.tasks,'Nessuna scadenza nei dati disponibili.','task');
-   renderOrganizational(data);
-   renderFamilyChecks(data);
-   renderConflicts(data);
+ const root=$('content'),saved=report!==demo,day=romeDate(),live=!saved||report.date===day;
+ const r=saved?report:{}, arr=a=>Array.isArray(a)?a.filter(Boolean):[];
+ const date=d=>d.split('-').reverse().join('/');
+ const div=(c,t,tag='div')=>{const e=el(tag,t);e.className=c;return e};
+ const image=i=>{const e=div('bm-art',null,'span');e.style.backgroundPosition=i%3*50+'% '+Math.floor(i/3)*50+'%';e.setAttribute('aria-hidden','true');return e};
+ const host=div('full bm');root.append(host);
+ const group=(parent,title,cls='')=>{
+  const d=div(cls,null,'details'),s=el('summary');if(typeof title==='string')s.textContent=title;else s.append(title);
+  d.append(s);parent.append(d);return d;
+ };
+ function collect(parent,fn){
+  const n=root.children.length;fn();while(root.children.length>n)parent.append(root.children[n]);
+ }
+ function line(parent,item,label,i){
+  const x=typeof item==='string'?{title:item}:item;
+  const row=div('bm-row'),copy=div('bm-copy');
+  if(typeof i==='number')row.append(image(i));else if(i)row.append(div('bm-num',i,'b'));
+  if(label)copy.append(div('bm-label',label,'small'));
+  copy.append(el('strong',x.title||x.description||'Dettaglio'));row.append(copy);
+  const d=group(parent,row,'bm-story');
+  const body=[x.time,x.dueDate,x.scope,x.period,x.title&&x.description,x.impact,x.action,x.source].filter(Boolean).join(' · ');
+  if(body)d.append(el('p',body));safeLink(d,x);
+  if(d.children.length===1)d.replaceWith(row);
+ }
+ const prev=reports.find(q=>q.date<r.date);
+ const diff=briefingChanges(r,prev);
+ const changed=new Map(diff.changes.map(v=>[v.x,v.status]));
+ if(!live||!saved){
+  const bar=div('bm-alert',saved?'Archivio · '+date(r.date)+' · Dati storici':'Nessuna edizione caricata per oggi');
+  if(saved&&report!==reports[0])btn('Ultima edizione',()=>{report=reports[0];render();window.scrollTo(0,0)},bar);
+  host.append(bar);
+ }
+ const data=partition(session?(live?unifiedAgenda():arr(r.agenda)):[]);
+ const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
+ const todo=[...data.tasks].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
+ const pri=arr(r.priorities),dec=arr(r.decisions);
+ const hero=div('bm-hero'),intro=div('bm-intro');
+ const first=next||data.events.find(x=>!x.time)||todo[0]||pri[0];
+ const kind=next?(live?'Prossimo impegno':'Primo impegno'):!first?'Agenda':data.events.includes(first)?'Tutto il giorno':todo.includes(first)?'Scadenza':'Priorità';
+ intro.append(div('bm-label',kind,'small'));
+ if(first?.time)intro.append(div('bm-time',first.time));
+ intro.append(el('h2',first?displayTitle(first):session?'Nessun impegno nei dati disponibili':'Accedi per vedere i tuoi impegni'));
+ hero.append(intro,image(8));host.append(hero);
+ const plan=div('bm-card');host.append(plan);
+ const counts=div('bm-counts');
+ const overlaps=verifiedOverlaps(data.events).length;
+ for(const [n,name] of [[data.events.length,'Impegni'],[todo.length,'Scadenze'],[dec.length,'Decisioni']]){
+  const cell=div('');cell.append(el('b',n),el('span',name));counts.append(cell);
+ }
+ const agenda=group(plan,counts,'bm-agenda');agenda.firstElementChild.setAttribute('aria-label','Apri agenda, scadenze e decisioni');
+ if(live&&session)collect(plan,sourceNotice);
+ if(overlaps)plan.append(div('bm-alert','Sovrapposizioni orarie · '+overlaps));
+ for(const [name,items,t] of [['Appuntamenti',data.events,'event'],['Scadenze',todo,'task'],['In attesa',data.waiting,'waiting']]){
+  if(items.length){agenda.append(el('h4',name));agendaRows(agenda,items,'',t)}
+ }
+ collect(agenda,()=>{renderConflicts(data);renderOrganizational(data);renderFamilyChecks(data)});
+ const actions=[],seen=new Set(first?[displayTitle(first).toLowerCase()]:[]);
+ const add=(x,l)=>{if(!x)return;const k=String(x.title||x).toLowerCase().trim();if(!seen.has(k)){actions.push([x,l]);seen.add(k)}};
+ const task=x=>add(x,x?.period==='Arretrati'?'Scaduta':x?.time?'Entro le '+x.time:'Da fare');
+ task(todo.find(x=>x!==first));add(pri.find(x=>x!==first),'Priorità');add(dec[0],'Da decidere');
+ pri.forEach(x=>add(x,'Priorità'));todo.forEach(task);dec.forEach(x=>add(x,'Da decidere'));
+ if(actions.length)plan.append(el('h3',live?'Da fare oggi':'Da fare'));
+ actions.slice(0,3).forEach(([x,l],i)=>line(plan,x,l,'0'+(i+1)));
+ if(dec.length||pri.length||r.review?.length||r.risks?.length){
+  const other=group(agenda,'Priorità, decisioni e revisione','bm-more');
+  for(const [l,items] of [['Priorità',pri],['Da decidere',dec],['Rischi',arr(r.risks)],['Revisione',arr(r.review)]])items.forEach(x=>line(other,x,l));
+ }
+ if(!first&&!actions.length)msg(agenda,'Nessuna attività nei dati disponibili.');
+ if(data.custody.length||data.uncertain.length||data.birthday.length||r.risks?.length){
+  btn('Verifiche e promemoria  ↑',()=>{agenda.open=true;agenda.scrollIntoView({block:'start'})},plan).className='bm-link';
+ }
+ const w=live&&weatherNow?.date===day?weatherNow:null;
+ const forecast=div('bm-forecast'),left=div('');
+ left.append(div('bm-label',live?'Firenze · Meteo e outfit':'Outfit archiviato','small'));
+ if(w){
+  left.append(el('strong',w.min+'° – '+w.max+'° · '+weatherLabel(w.code)));
+  if(w.periods?.length)left.append(el('small','Pioggia max '+Math.max(...w.periods.map(p=>p.rain))+'%'));
+ }else left.append(el('strong',live?'Meteo non disponibile':'Vedi i capi'));
+ forecast.append(left);
+ const outfit=arr(r.outfits)[0];
+ if(outfit){
+  const ids=wardrobeParts(String(outfit.description||outfit.title||outfit)).ids;
+  for(const id of [ids.find(i=>i<4),ids.find(i=>i>=4)].filter(Number.isInteger)){
+   const pic=div('bm-look');pic.style.backgroundPosition=id%4*100/3+'% '+Math.floor(id/4)*100/3+'%';forecast.append(pic);
   }
  }
- for(const [name,sections] of editorialGroups)if(briefPane===name){
-  if(name==='Italia'&&report.news?.length&&!report.editorial){rows(contentCard('Rassegna importata'),report.news);}
-  for(const [key,label] of sections)editorialBlock(key,label);
+ const weather=group(host,forecast,'bm-card bm-weather');
+ if(live){
+  if(w){const grid=div('bm-periods');for(const p of w.periods){
+   const tile=div('');tile.append(el('small',p.name),el('strong',p.min+'° – '+p.max+'°'),el('span','Pioggia '+p.rain+'%'));
+   const meter=el('meter');meter.max=100;meter.value=p.rain;meter.setAttribute('aria-label','Probabilità di pioggia');tile.append(meter,el('small','Vento '+p.wind+' km/h'));grid.append(tile);
+  }weather.append(grid)}
+  const info=group(weather,'Aggiorna e verifica il meteo','bm-more');renderWeather(info);
+ }else msg(weather,'Meteo storico non disponibile.');
+ collect(weather,renderWardrobe);
+ const categories=[
+ ['Firenze e Toscana',['local'],0],
+ ['Italia e mondo',['politics','economy','chronicle','world','news','trend-it','trend-world'],1],
+ ['Lavoro e tecnologia',['industry','enterprise','companies','cyber','nis2'],3],
+ ['Sport e cultura',['fiorentina','sport','culture','proaudio'],5]];
+ const art={world:2,'trend-world':2,cyber:4,nis2:4,enterprise:4,culture:6,proaudio:7};
+ const labels=Object.fromEntries(editorialGroups.flatMap(([n,items])=>items.map(([k,l])=>[k,n==='Trend'?'Trend · '+l:l])));
+ const news=div('bm-card bm-news');host.append(news);
+ news.append(el('h3','Intorno a te'));
+ if(r.coverageNote||!live)news.append(div('bm-note',(live?'Edizione di oggi':date(r.date))+(r.coverageNote?' · '+(/parzial|incomplet/i.test(r.coverageNote)?'Copertura parziale':'Note in fondo'):'') ));
+ const groups=categories.map(([name,keys,id])=>{
+  const items=[],notes=[],links=[];
+  for(const key of keys){
+   const b=r.editorial?.[key],label=labels[key]||(key==='nis2'?'NIS2':'Italia');
+   if(b?.state!=='not_checked')for(const x of arr(b?.items??r[key]))items.push({x,label,id:art[key]??id});
+   if(b&&(b.note||b.state&&b.state!=='ok'))notes.push(label+' · '+(b.note||externalSourceLabels[b.state]||'Copertura non indicata'));
+   for(const link of arr(b?.links))links.push([label,link]);
+  }
+  items.sort((a,b)=>Number(changed.has(b.x))-Number(changed.has(a.x)));
+  return {name,items,notes,links};
+ });
+ const featured=new Set();
+ const story=(parent,v)=>line(parent,v.x,v.label+(changed.has(v.x)?' · '+changed.get(v.x):''),v.id);
+ for(const g of groups){
+  const v=g.items.find(v=>!featured.has(v.x.title||v.x));
+  if(v){featured.add(v.x.title||v.x);story(news,v);g.lead=v}
  }
- if(briefPane==='Meteo e outfit'){
-  const w=contentCard('Meteo Firenze');if(report===demo||report.date===romeDate())renderWeather(w);else msg(w,'Meteo storico non archiviato. Il meteo di oggi non è mostrato come dato storico.');
-  renderWardrobe();
+ if(!featured.size)msg(news,'Nessun titolo disponibile in questa edizione.');
+ const rest=div('bm-card');host.append(rest);
+ rest.append(el('h3','Approfondimenti'));
+ for(const g of groups){
+  const list=g.items.filter(v=>v!==g.lead);
+  if(!list.length&&!g.notes.length&&!g.links.length)continue;
+  const more=group(rest,g.name+(list.length?' · +'+list.length:''),'bm-more');
+  list.forEach(v=>story(more,v));
+  for(const [label,x] of g.links){const p=el('p',(x.title||label)+' · ');safeLink(p,x);more.append(p)}
+  g.notes.forEach(t=>msg(more,t));
  }
- if(briefPane==='NIS2'){if(report.editorial?.nis2)editorialBlock('nis2','NIS2 · Italia');else rows(contentCard('NIS2 · Italia'),report===demo?[]:report.nis2);}
- if(briefPane==='Revisione'){rows(contentCard('Controllo organizzativo','wide'),report===demo?[]:report.review);rows(contentCard('Rischi e conflitti','narrow'),report===demo?[]:report.risks);}
- if(briefPane==='Archivio'){const archive=contentCard('Briefing salvati');if(!reports.length)msg(archive,'Archivio vuoto.');for(const r of reports)btn(r.date,()=>{report=r;briefPane='Cosa cambia';render();},archive);}
+ if(saved){
+  const changes=group(rest,'Cosa cambia'+(prev?' · '+diff.changes.length:''),'bm-more');
+  collect(changes,renderChanges);
+  if(r.coverageNote)msg(group(rest,'Fonti e copertura','bm-more'),r.coverageNote);
+ }
+ const archive=group(rest,'Archivio · '+reports.length,'bm-more');
+ if(!reports.length)msg(archive,'Nessuna edizione salvata.');
+ for(const q of reports)btn(date(q.date),()=>{report=q;render();window.scrollTo(0,0)},archive).setAttribute('aria-pressed',String(q===report));
 }
 function renderDebug(){
  if(!session)return;
