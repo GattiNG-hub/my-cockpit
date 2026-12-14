@@ -325,7 +325,7 @@ function wardrobeParts(text){
  [1,4,/mezza zip|mezzo zip/],[1,5,/(chino|pantalon).*blu/],[1,6,/clarks|scarpe.*marron/],
  [1,8,/polo.*(panna|avorio|crema)/],[1,9,/(chino|pantalon).*(tortora|beige)/],[1,11,/camicia.*(righe|azzurr)/],
  [1,12,/blazer.*(blu|navy)/],[1,13,/magli.*(blu|navy)/],[1,14,/camicia.*bianc/],[1,15,/sneaker.*bianc/]];
- for(const raw of text.split(/[,;.\n]+|\s+(?:e|con)\s+(?=(?:sciarpa|berretto|cappott|parka|camicia|polo|chino|magli|scarpe|clarks|blazer|calzini|sneaker))/i)){
+ for(const raw of text.split(/[,;.\n]+|\s+(?:e|con)\s+(?=(?:sciarpa|berretto|cappott|parka|camicia|polo|chino|magli|scarpe|clarks|blazer|sneaker))/i)){
   const part=raw.trim(),s=part.toLowerCase();
   if(!s||/^(niente|senza|no |evita|non )/.test(s))continue;
   const match=rules.find(([,,re])=>re.test(s));
@@ -384,7 +384,7 @@ function renderWardrobe(){
   const rest=checks.filter(c=>!c?.description||!/prima di uscire/i.test(c.title||''));
   if(rest.length)rows(panel,rest);
  }
- list.forEach((v,i)=>btn(String(v.title||'Proposta '+(i+1)).replace(/^[A-Z] · (Se resti )?/,'').replace(/ consigliato$/i,'').replace(/^più/,'Più'),()=>{state.index=i;draw()},tabs));
+ list.forEach((v,i)=>btn(String(v.title||'Proposta '+(i+1)).replace(/^[A-Z] · (Se resti )?/,'').replace(/ consigliato$/i,'').replace(/^fuori più a lungo$/i,'Più tempo fuori').replace(/^più/,'Più'),()=>{state.index=i;draw()},tabs));
  draw();
 }
 
