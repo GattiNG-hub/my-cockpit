@@ -123,6 +123,34 @@
     return container;
   }
 
+  const areas=['CASA','LAVORO','FAMIGLIA','SALUTE','VIAGGI','DIGITALE','FINANZE E AMMINISTRAZIONE'];
+  const dayKey=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const dueOf=t=>[t?.due_date,t?.deadline].filter(Boolean).sort()[0]||'';
+  const dateLabel=d=>d?d.split('-').reverse().join('/'):'';
+  function waitInfo(t){
+    const text=String(t.description||'');
+    const title=String(t.title||'').replace(/^(?:\[[^\]]+\]\s*)?(?=\[(?:in attesa|delegat))/i,'').replace(/^[\s#@[]+/,'');
+    const tags=[t.status,t.section,...(t.labels||[]),title].map(x=>String(x||'').trim().toLowerCase().replace(/[_-]+/g,' '));
+    const delegated=tags.some(x=>/^(?:delegat[oaie]|delega|delegated|assegnat[oa] a)\b/.test(x))||/^delegat[oa] a\s*:/im.test(text);
+    if(!delegated&&!tags.some(x=>/^(?:in attesa|attesa risposta|attesa$|waiting|aspettando)\b/.test(x))&&!/^in attesa (di|da)\s*:/im.test(text))return null;
+    const contact=text.match(/^(?:referente|delegat[oa] a|in attesa da|da chi)\s*:\s*([^\n]+)/im)?.[1]?.trim();
+    const follow=text.match(/^(?:ricontatto|sollecito|follow[- ]?up)\s*:\s*(\d{4}-\d\d-\d\d|\d\d\/\d\d\/\d{4})/im)?.[1];
+    const d=follow?.includes('/')?follow.split('/').reverse().join('-'):follow;
+    const valid=d&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    return {kind:delegated?'Delegata':'In attesa',contact:contact||'',date:valid?d:''};
+  }
+  function inferArea(name){
+    const i=[/casa|depuratore|lavello|citofono|manutenzione/i,/lavoro|consulenza|unigum|grail/i,/famiglia|figli|scuola/i,/salute|benessere|medic|visita/i,/viagg|vacanz|itinerario/i,/digitale|cockpit|crit\+|my training|\bapp\b|software/i,/finanz|amministrazione|fiscale|mutuo/i].findIndex(re=>re.test(name));
+    return areas[i]||'DA CLASSIFICARE';
+  }
+  function projectInfo(p){
+    const s=String(p.description||'');
+    let end=s.match(/(?:scadenza finale|fine progetto|data obiettivo)[^\n]*?(\d{4}-\d\d-\d\d)/i)?.[1];
+    const m=s.match(/(?:entro il|scadenza finale[^:\n]*:|fine progetto:)\s*(\d{1,2}) (\w+) (20\d\d)/i);
+    if(!end&&m){const month='gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ').indexOf(m[2].toLowerCase())+1;if(month)end=m[3]+'-'+String(month).padStart(2,'0')+'-'+m[1].padStart(2,'0')}
+    const goal=s.match(/(?:obiettivo|risultato atteso|risultati di rilascio confermati)\s*:\s*([^\n]+)/i)?.[1]||s.split('\n').find(x=>x.trim()&&!/^scadenza finale/i.test(x))||'';
+    return {end,goal:goal.split(/(?<=\.)\s/)[0].slice(0,300)};
+  }
   function actionPlan(tasks,links=[]){
     const norm=s=>String(s||'').trim().toLowerCase().replace(/[_-]+/g,' ');
     const done=t=>/^(done|completed|closed|completat[oa]|chius[oa]|fatt[oa]|conclus[oa]|cancell?ed|annullat[oa]|duplicate|archiviat[oa]|finito)\b/.test(norm(t.status));
@@ -130,34 +158,43 @@
     const open=tasks.filter(t=>!t.archived&&!done(t)&&(!t.kind||t.kind==='issue'));
     const parents=new Set(open.map(t=>t.parent).filter(Boolean));
     const gated=new Set(links.filter(l=>l.successor_kind==='issue'&&tasks.some(t=>t.kind===l.predecessor_kind&&t.id===l.predecessor_id&&!t.archived&&!done(t))).map(l=>l.successor_id));
-    const blocked=t=>gated.has(t.id)||signal(t).some(x=>/\b(attesa|waiting|blocked|bloccat[oa]|sospes[oa]|delegat[oa]|someday|on hold)\b/.test(x));
+    const blocked=t=>waitInfo(t)||/^\s*\*\s/.test(t.title)||gated.has(t.id)||signal(t).some(x=>/\b(attesa|waiting|blocked|bloccat[oa]|sospes[oa]|delegat[oa]|someday|on hold)\b/.test(x));
     const rank=t=>signal(t).some(x=>/\b(next( action)?|prossima azione)\b/.test(x))?0:signal(t).some(x=>/in corso|in progress|started/.test(x))?1:2;
     const due=t=>[t.due_date,t.deadline].filter(Boolean).sort()[0]||'9999';
     const byId=new Map(open.map(x=>[x.id,x]));
     function ready(t){const seen=new Set();while(t){if(seen.has(t.id)||blocked(t))return false;seen.add(t.id);t=byId.get(t.parent)}return true}
     const eligible=open.filter(t=>!parents.has(t.id)&&ready(t)).sort((a,b)=>rank(a)-rank(b)||due(a).localeCompare(due(b))||(b.priority||1)-(a.priority||1)||(a.order??999)-(b.order??999)||String(a.wbs_code||a.title).localeCompare(String(b.wbs_code||b.title),'it',{numeric:true}));
-    return {next:eligible[0],open,eligible};
+    const waiting=open.filter(waitInfo);
+    return {next:eligible[0],open,eligible,waiting};
   }
   function remoteCards(feed){
-    const cards=[];
+    const cards=[],byId=new Map(feed.projects.map(p=>[p.id,p]));
     for(const p of feed.projects){
       const tasks=feed.tasks.filter(t=>t.project_id===p.id);
-      if(/^progetti (attivi|da chiarire)$/i.test(p.name.trim())&&tasks.length){
+      const rootArea=areas.includes(p.name.trim().toUpperCase())&&!p.parent;
+      let node=p,seen=new Set(),area='';
+      while(node&&!seen.has(node.id)){
+        seen.add(node.id);
+        const title=node.name.trim().toUpperCase();
+        if(areas.includes(title)){area=title;break}
+        node=byId.get(node.parent);
+      }
+      if(/^progetti (attivi|da chiarire)$/i.test(p.name.trim())){
         const ids=new Set(tasks.map(t=>t.id));
         for(const root of tasks.filter(t=>!ids.has(t.parent))){
           const family=new Set([root.id]);
           for(let size=0;size!==family.size;){size=family.size;for(const t of tasks)if(family.has(t.parent))family.add(t.id)}
-          cards.push({id:'td-task:'+root.id,name:root.title,source:p.name,remote:true,url:'task/'+encodeURIComponent(root.id),tasks:tasks.filter(t=>t.id!==root.id&&family.has(t.id))});
+          cards.push({id:'td-task:'+root.id,name:root.title,description:root.description,area:area||inferArea(root.title),source:p.name,remote:true,url:'task/'+encodeURIComponent(root.id),tasks:tasks.filter(t=>family.has(t.id)&&(t.id!==root.id||waitInfo(root)))});
         }
-      }else cards.push({id:'td:'+p.id,name:p.name,source:'Todoist',remote:true,url:'project/'+encodeURIComponent(p.id),tasks});
+      }else if(!rootArea||tasks.length)cards.push({id:'td:'+p.id,name:rootArea?'Attività generali · '+area:p.name,general:rootArea,area:area||inferArea(p.name),description:p.description,source:'Todoist',remote:true,url:'project/'+encodeURIComponent(p.id),tasks});
     }
     return cards;
   }
   function start() {
     let draft = takeSiriDraft();
     let draftOrigin = draft ? "siri" : "written";
-    let selectedProject = "",query="",mode="Tutti",ideas=!!draft;
-    const home=()=>{selectedProject="";ideas=false;query="";mode="Tutti"};
+    let category="",selectedProject = "",query="",mode="Tutti",ideas=!!draft;
+    const home=()=>{category="";selectedProject="";ideas=false;query="";mode="Tutti"};
     let showArchived = false;
     let ideaNotice = "";
     const captureSiri = () => {
@@ -205,7 +242,7 @@
 
       try {
         const tabs=el('div');tabs.className='pr-tabs';section.append(tabs);
-        for(const [text,fn,on] of [['Progetti',()=>{selectedProject='';ideas=false;redraw()},!ideas],['Idee',()=>{ideas=true;redraw()},ideas],['Aggiorna',()=>redraw(),false]]){
+        for(const [text,fn,on] of [['Categorie',()=>{home();redraw()},!ideas],['Idee',()=>{ideas=true;redraw()},ideas],['Aggiorna',()=>redraw(),false]]){
           const b=el('button',text);b.onclick=fn;if(text!=='Aggiorna')b.setAttribute('aria-pressed',String(on));tabs.append(b);
         }
         if (ideas) {
@@ -360,7 +397,7 @@
         const tools=el('div');tools.className='pr-tools';
         const search=el('input');search.type='search';search.placeholder='Cerca progetto o attività';search.value=query;search.setAttribute('aria-label',search.placeholder);
         const filter=el('select');filter.setAttribute('aria-label','Filtra progetti');
-        for(const label of ['Tutti','Todoist','Cockpit','Senza azione','Archiviati']){
+        for(const label of ['Tutti','Todoist','Cockpit','Senza azione','Attese e deleghe','Archiviati']){
           const option=el('option',label);option.value=label;filter.append(option);
         }
         filter.value=mode;
@@ -372,25 +409,52 @@
         section.append(tools,info,chooser,projectPane);
         let cards=[],loading=false;
         const link=(label,path)=>{const a=el('a',label);a.href='https://app.todoist.com/app/'+path;a.target='_blank';a.rel='noopener noreferrer';return a};
+        const icons=["M2 11L12 3L22 11M5 9V21H19V9M10 21V14H14V21","M2 7H22V20H2ZM8 7V4H16V7M2 12H22M12 11V14","M6 4A4 4 0 1 0 6.1 4M16 6A3 3 0 1 0 16.1 6M1 21Q6 9 13 21M13 16Q19 13 22 21","M12 21L3 12C-2 4 7 0 12 7C17 0 26 4 21 12Z","M2 12L22 3L16 21L11 14ZM11 14L22 3","M3 4H21V17H3ZM7 21H17M12 17V21M7 9L10 12L16 7","M2 8L12 3L22 8ZM5 11V18M12 11V18M19 11V18M2 21H22"];
+        function badgeFor(area){
+          const n=areas.indexOf(area),badge=el('span');badge.className='pr-badge';badge.setAttribute('aria-hidden','true');
+          badge.style.background=['#34604b','#975334','#835c36','#a54453','#595283','#23596a','#3c5a75'][n]||'#575757';
+          const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','24');svg.setAttribute('height','24');
+          path.setAttribute('d',icons[n]||'M4 5H20V19H4Z');path.setAttribute('stroke','white');path.setAttribute('stroke-width','1.7');path.setAttribute('fill','none');path.setAttribute('stroke-linejoin','round');svg.append(path);badge.append(svg);return badge;
+        }
+        const stamp=d=>!d?'':(d<dayKey()?'Scaduta · ':d===dayKey()?'Oggi · ':'')+dateLabel(d);
+        const cleanTitle=t=>t.replace(/^\[NG-\d+\]\s*/i,'');
+        function actionBlock(p,group){
+          const box=el('span');box.className='pr-action';
+          const next=p.plan.next,d=dueOf(next);
+          const label=el('small',['NEXT ACTION',group?p.name:'',stamp(d)].filter(Boolean).join(' · '));
+          if(d&&d<dayKey())label.className='pr-late';
+          box.append(label,el('b',p.archived?'Progetto archiviato':next?cleanTitle(next.title):p.plan.waiting.length?'In attesa di risposta o delegata':p.plan.open.length?'Nessuna azione eseguibile':'Da definire'));return box
+        }
+        const trail=el('div');trail.className='pr-trail';chooser.before(trail);
         function draw(){
-          chooser.replaceChildren();
+          chooser.replaceChildren();trail.replaceChildren();
           const visible=cards.filter(p=>(mode==='Cockpit'||!p.pairedRemote)&&(mode==='Archiviati'?p.archived:!p.archived)&&
-            (mode!=='Todoist'||p.remote)&&(mode!=='Cockpit'||!p.remote)&&(mode!=='Senza azione'||!p.plan.next)&&
-            (!query.trim()||p.name.toLowerCase().includes(query.trim().toLowerCase())||matchesSearch([p.name,...p.plan.open.map(t=>t.title)].join(' '),query)));
-          if(!visible.length)chooser.append(el('p','Nessun progetto per questo filtro.'));
-          for(const p of visible){
-            const {next,open}=p.plan;
+            (mode!=='Todoist'||p.remote)&&(mode!=='Cockpit'||!p.remote)&&(mode!=='Senza azione'||!p.plan.next)&&(mode!=='Attese e deleghe'||p.plan.waiting.length)&&
+            (!query.trim()||[p.area,p.name].join(' ').toLowerCase().includes(query.trim().toLowerCase())||matchesSearch([p.name,...p.plan.open.map(t=>t.title)].join(' '),query)));
+          const overview=!category&&!query.trim()&&mode==='Tutti';
+          chooser.classList.toggle('pr-areas',overview);
+          if(overview){
+            for(const area of [...areas,...(visible.some(p=>!areas.includes(p.area))?['DA CLASSIFICARE']:[])]){
+              const subset=visible.filter(p=>p.area===area);
+              const first=subset.find(p=>p.plan.next)||subset.find(p=>!p.general)||subset[0];
+              const button=el('button');button.className='pr-card';button.type='button';
+              const header=el('span');header.className='pr-title';
+              header.append(badgeFor(area),el('strong',area),el('b',subset.filter(p=>!p.general).length+' ›'));button.append(header);
+              if(first)button.append(actionBlock(first,true));else button.append(el('small','Nessun progetto'));
+              button.onclick=()=>{category=area;draw();window.scrollTo(0,0)};chooser.append(button);
+            }
+            return;
+          }
+          const back=el('button','‹ Categorie');back.onclick=()=>{category='';query=search.value='';mode=filter.value='Tutti';draw();window.scrollTo(0,0)};
+          trail.append(back,el('h3',category||'Risultati'));
+          const subset=visible.filter(p=>!category||p.area===category);
+          if(!subset.length)chooser.append(el('p',mode==='Tutti'&&!query?'Nessun progetto in questa categoria.':'Nessun risultato.'));
+          for(const p of subset){
             const button=el('button');button.className='pr-card';button.type='button';
-            const badge=el('span',p.name.trim().slice(0,2).toUpperCase());badge.className='pr-badge';badge.setAttribute('aria-hidden','true');
-            const title=el('span');title.className='pr-title';
-            title.append(badge,el('strong',p.name),el('span','›'));
-            const meta=el('small',[p.pairedLocal?'Todoist + Cockpit':p.source,p.archived?'Archiviato':p.status,open.length+(open.length===1?" aperta":" aperte")].filter(Boolean).join(' · '));
-            const action=el('span');action.className='pr-action';
-            const due=next&&[next.due_date,next.deadline].filter(Boolean).sort()[0];
-            action.append(el('small','NEXT ACTION'+(due?' · '+due.split('-').reverse().join('/') :'')),el('b',p.archived?'Progetto archiviato':next?.title||(open.length?'In attesa o bloccato':'Da definire')));
-            button.append(title,meta,action);
-            button.onclick=()=>{selectedProject=p.id;redraw();window.scrollTo(0,0)};
-            chooser.append(button);
+            const title=el('span');title.className='pr-title';title.append(el('strong',p.name),el('span','›'));
+            const meta=el('small',[p.area==='DIGITALE'?'Personale':'',p.pairedLocal?'Todoist + Cockpit':p.source,p.archived?'Archiviato':p.status,p.plan.eligible.length+' eseguibili',p.plan.waiting.length?p.plan.waiting.length+' in attesa':'',p.end?'Fine '+dateLabel(p.end):''].filter(Boolean).join(' · '));
+            button.append(title,meta,actionBlock(p,false));button.onclick=()=>{selectedProject=p.id;redraw();window.scrollTo(0,0)};chooser.append(button);
           }
         }
         search.oninput=()=>{query=search.value;draw()};
@@ -414,7 +478,7 @@
               const [projects,items,deps]=local.value;
               cards=[...cards.filter(p=>p.remote),...projects.map(p=>({...p,source:'Cockpit',tasks:items.filter(i=>i.project_id===p.id),links:deps.filter(i=>i.project_id===p.id)}))];
             }else notes.push('Cockpit non aggiornato');
-            for(const p of cards){p.plan=actionPlan(p.tasks,p.links);delete p.pairedLocal;delete p.pairedRemote}
+            for(const p of cards){p.area=p.area||inferArea(p.name);Object.assign(p,projectInfo(p));p.plan=actionPlan(p.tasks,p.links);delete p.pairedLocal;delete p.pairedRemote}
             const key=p=>p.name.normalize('NFKC').trim().toLowerCase();
             const groups=new Map();
             for(const p of cards.filter(p=>!p.archived)){
@@ -423,10 +487,10 @@
             for(const group of groups.values()){
               if(group.length!==2)continue;
               const a=group.find(p=>p.remote),b=group.find(p=>!p.remote);
-              if(a&&b){a.pairedLocal=b.id;b.pairedRemote=a.id}
+              if(a&&b){a.pairedLocal=b.id;b.pairedRemote=a.id;b.area=a.area}
             }
-            cards.sort((a,b)=>Number(!!b.plan.next)-Number(!!a.plan.next)||(a.plan.next?.due_date||'9999').localeCompare(b.plan.next?.due_date||'9999')||a.name.localeCompare(b.name,'it'));
-            info.textContent=[cards.filter(p=>!p.archived&&!p.pairedRemote).length+' progetti',...notes,new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})].join(' · ');
+            cards.sort((a,b)=>Number(!!b.plan.next)-Number(!!a.plan.next)||(dueOf(a.plan.next)||'9999').localeCompare(dueOf(b.plan.next)||'9999')||a.name.localeCompare(b.name,'it'));
+            info.textContent=[cards.filter(p=>!p.archived&&!p.pairedRemote&&!p.general).length+' progetti',...notes,new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})].join(' · ');
             if(!selectedProject)draw();
           }finally{loading=false}
         }
@@ -434,21 +498,39 @@
         const project=cards.find(p=>p.id===selectedProject);
         if(!project){
           selectedProject='';draw();
-          const poll=()=>{if(!alive()){clearInterval(timer);window.removeEventListener('focus',poll);return}
-            if(!document.hidden&&!newBox.open&&!chooser.contains(document.activeElement))void refresh()};
-          const timer=setInterval(poll,120000);window.addEventListener('focus',poll);
+          const poll=()=>{if(!alive()){clearInterval(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);return}
+            if(!document.hidden&&!newBox.open)void refresh()};
+          const timer=setInterval(poll,120000);window.addEventListener('focus',poll);document.addEventListener('visibilitychange',poll);
           return;
         }
         tools.hidden=true;chooser.hidden=true;newBox.hidden=true;
-        const back=el('button','← Tutti i progetti');back.onclick=()=>{selectedProject='';redraw()};projectPane.append(back);
+        const back=el('button',category?'‹ '+category:'‹ Risultati');back.onclick=()=>{selectedProject='';redraw()};projectPane.append(back);
         const select=el('select');select.setAttribute('aria-label','Cambia progetto');
         for(const p of cards.filter(p=>p===project||(!p.archived&&!p.pairedRemote&&p.id!==project.pairedRemote))){const option=el('option',p.name+' · '+p.source);option.value=p.id;select.append(option)}
-        select.value=project.id;select.onchange=()=>{selectedProject=select.value;redraw()};projectPane.append(select);
+        select.value=project.id;select.onchange=()=>{selectedProject=select.value;category=cards.find(x=>x.id===selectedProject)?.area||'';query='';mode='Tutti';redraw()};projectPane.append(select);
         const focus=el('div');focus.className='pr-focus';
         focus.append(el('h3',project.name),el('small','NEXT ACTION · '+project.source),el('strong',project.plan.next?.title||(project.plan.open.length?'In attesa o bloccato':'Da definire')));
         const next=project.plan.next;
-        if(next?.due_date)focus.append(el('span',next.due_date.split('-').reverse().join('/')));
+        if(dueOf(next))focus.append(el('span',stamp(dueOf(next))));
         projectPane.append(focus);
+                const stats=el('div');stats.className='pr-metrics';
+        const dated=project.plan.eligible.filter(t=>dueOf(t));
+        for(const [name,value] of [['Con data',dated.length],['In ritardo',dated.filter(t=>dueOf(t)<dayKey()).length],['In attesa',project.plan.waiting.length]]){
+          const cell=el('div');cell.append(el('b',value),el('small',name));stats.append(cell)
+        }
+        projectPane.append(stats);
+        const summary=el('div');summary.className='pr-objective';
+        summary.append(el('small',[project.area,project.area==='DIGITALE'?'Personale':'',project.end?'Fine '+dateLabel(project.end):'Fine da fissare'].filter(Boolean).join(' · ')));
+        if(project.goal)summary.append(el('p',project.goal));
+        projectPane.append(summary);
+        if(project.plan.waiting.length){
+          const waiting=details(projectPane,'Attese e deleghe · '+project.plan.waiting.length);
+          waiting.open=!next;
+          for(const t of project.plan.waiting){
+            const w=waitInfo(t);const row=project.remote?link(t.title,'task/'+encodeURIComponent(t.id)):el('div',t.title);
+            row.className='pr-task';row.append(el('small',[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+dateLabel(w.date):'Ricontatto da fissare'].join(' · ')));waiting.append(row)
+          }
+        }
         const peer=project.pairedLocal||project.pairedRemote;
         if(peer){
           const switcher=el('button',project.remote?'Dettagli Cockpit · WBS, rischi e KPI':'Attività Todoist');
@@ -456,10 +538,12 @@
         }
         if(project.remote){
           projectPane.append(link('Apri in Todoist ↗',project.url));
-          const ready=new Set(project.plan.eligible);
-          for(const task of [...project.plan.eligible,...project.plan.open.filter(t=>!ready.has(t))]){
+          const ready=new Set([...project.plan.eligible,...project.plan.waiting]);if(next)projectPane.append(link('Apri NEXT ACTION ↗','task/'+encodeURIComponent(next.id)));let bucket;
+          for(const task of [...project.plan.eligible.slice(1),...project.plan.open.filter(t=>!ready.has(t))]){
+            if(!bucket){bucket=el('div');bucket.append(el('h3','Poi'));projectPane.append(bucket)}
+            if(!ready.has(task)&&bucket.tagName!=='DETAILS')bucket=details(projectPane,'Altre voci e struttura');
             const a=link(task.title,'task/'+encodeURIComponent(task.id));a.className='pr-task';
-            const note=[task.section,task.due_date,...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));projectPane.append(a)
+            const note=[task.section,task.due_date,...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));bucket.append(a)
           }
           return;
         }
@@ -587,5 +671,5 @@
     return { render, clear, captureSiri, hasDraft, home };
   }
 
-  globalThis.CockpitZero = { start };
+  globalThis.CockpitZero = { start,waitInfo };
 })();

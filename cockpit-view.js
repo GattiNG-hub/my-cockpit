@@ -198,7 +198,7 @@ function renderWeek(){
  if(!isToday&&!row&&!dayEdition(selectedDay)&&!covered(selectedDay)){msg(contentCard(dateAt(selectedDay,{dateStyle:'full'})),selectedDay>today?'Le fonti attuali sincronizzano gli appuntamenti del giorno, non quelli futuri. L’assenza di voci non indica disponibilità.':'Nessuna istantanea disponibile per questo giorno.');return;}
  if(!isToday&&!row&&dayEdition(selectedDay)&&!covered(selectedDay)){const n=el('p','Istantanea del briefing: copertura parziale. Verifica gli orari prima di fissare un nuovo impegno.');n.className='callout';$('content').append(n);}
  const data=partition(records(selectedDay));
- const {events,tasks}=data;
+ const {events}=data,tasks=data.tasks.filter(t=>!isToday||(!matchesWait(t)&&!CockpitZero.waitInfo(t)));
  agendaRows(contentCard(dateAt(selectedDay,{dateStyle:'full'}),'wide'),events,'Nessun appuntamento nei dati disponibili.');
  agendaRows(contentCard('Scadenze','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
  renderOrganizational(data);
@@ -426,8 +426,9 @@ function renderBrief(){
  }
  const data=partition(session?(live?unifiedAgenda().concat(waitingProjects):arr(r.agenda)):[]);
  const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
- const todo=[...data.tasks].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
- const pri=arr(r.priorities),dec=arr(r.decisions);
+ const calls=live?waitingProjects.filter(t=>t.follow&&t.follow<=day).map(t=>({title:'Ricontatta '+(t.who||'il referente')+' · '+t.title,kind:'task',dueDate:t.follow,url:t.url,period:t.follow<day?'Arretrati':'Oggi'})):[];
+ const todo=[...calls,...data.tasks.filter(x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x)))].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
+ const runnable=x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x));const pri=arr(r.priorities).filter(runnable),dec=arr(r.decisions).filter(runnable);
  const hero=div('bm-hero'),intro=div('bm-intro');
  const first=next||data.events.find(x=>!x.time)||todo[0]||pri[0];
  const kind=next?(live?'Prossimo impegno':'Primo impegno'):!first?'Agenda':data.events.includes(first)?'Tutto il giorno':todo.includes(first)?'Scadenza':'Priorità';
@@ -443,6 +444,8 @@ function renderBrief(){
  }
  const agenda=group(plan,counts,'bm-agenda');agenda.firstElementChild.setAttribute('aria-label','Apri agenda, scadenze e decisioni');
  if(live&&session)collect(plan,sourceNotice);
+ if(live&&session&&waitingIssue)msg(plan,'Attese · '+waitingIssue);
+ if(live&&waitingProjects.length)btn('Attese e deleghe · '+waitingProjects.length,()=>navigate('In attesa'),plan).className='bm-link';
  if(overlaps)plan.append(div('bm-alert','Sovrapposizioni orarie · '+overlaps));
  for(const [name,items,t] of [['Appuntamenti',data.events,'event'],['Scadenze',todo,'task'],['In attesa',data.waiting,'waiting']]){
   if(items.length){agenda.append(el('h4',name));agendaRows(agenda,items,'',t)}
@@ -590,13 +593,42 @@ function renderDebug(){
   catch{clip.textContent=text;clip.style.whiteSpace='pre-wrap';}
  },d);d.append(clip);
 }
-let waitingProjects=[];
+let waitingProjects=[],waitingAt='',waitingIssue='',waitingVersion=0;
+function matchesWait(x){
+ return waitingProjects.some(t=>t.url&&x.url?t.url===x.url:t.title===x.title);
+}
 async function loadWaitingProjects(current){
- try{
-  const q=new URLSearchParams({select:'title,due_date,status',kind:'eq.issue',archived:'eq.false',status:'ilike.In attesa*',order:'due_date.asc.nullslast,title.asc',limit:'12'});
-  const data=await api('/rest/v1/cockpit_project_items?'+q);
-  if(current!==session)return;
-  waitingProjects=Array.isArray(data)?data.filter(x=>x&&typeof x.title==='string').map(x=>({kind:'waiting',title:x.title,dueDate:/^\d{4}-\d{2}-\d{2}$/.test(x.due_date||'')?x.due_date:''})):[];
-  if(active==='TODAY')render();
- }catch{} // Supplemental list: never block today's agenda on missing project metadata.
+ const version=++waitingVersion;
+ const [remote,local]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description&kind=eq.issue&archived=eq.false&limit=1000')]);
+ if(current!==session||version!==waitingVersion)return;
+ const feed=remote.value,entries=[];
+ function addEntry(x,source,url){
+  const w=CockpitZero.waitInfo(x);if(!w)return;
+  entries.push({kind:'waiting',title:x.title,scope:source,description:[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+w.date:'Ricontatto da fissare'].join(' · '),url,follow:w.date,who:w.contact,state:w.kind});
+ }
+ if(feed?.tasks){
+  const names=new Map(feed.projects.map(p=>[p.id,p.name]));
+  for(const t of feed.tasks)addEntry(t,names.get(t.project_id),'https://app.todoist.com/app/task/'+encodeURIComponent(t.id));
+ }
+ if(Array.isArray(local.value))for(const x of local.value)if(!/^(done|completat|chius|fatt|cancel)/i.test(x.status)&&!entries.some(t=>t.title===x.title))addEntry(x,'Cockpit','');
+ waitingProjects=entries.sort((a,b)=>(a.follow||'9999').localeCompare(b.follow||'9999'));
+ waitingAt=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+ waitingIssue=(!feed?.tasks?'Todoist non disponibile. ':'')+(!Array.isArray(local.value)?'Cockpit non disponibile.':'');
+ if(active==='TODAY'||active==='In attesa')render();
+}
+function renderWaitingPanel(){
+ if(!session){renderOperations('In attesa');return}
+ const host=contentCard('Attese e deleghe');host.classList.add('wait-live');
+ btn('Aggiorna',()=>loadWaitingProjects(session),host);
+ msg(host,waitingAt?'Verifica · '+waitingAt:'Caricamento…');if(waitingIssue)msg(host,waitingIssue);
+ if(waitingAt&&!waitingIssue&&!waitingProjects.length)msg(host,'Nessuna attesa o delega esplicita nei progetti.');
+ for(const t of waitingProjects){
+  const box=el('div');box.className='pr-objective';
+  box.append(el('small',[t.state,t.scope].filter(Boolean).join(' · ')),el('h4',t.title),el('p',t.who||'Referente da indicare'));
+  const d=el('strong',t.follow?(t.follow<=romeDate()?'Da ricontattare · ':'Ricontatto · ')+t.follow.split('-').reverse().join('/'):'Ricontatto da fissare');
+  box.append(d);if(t.url){const a=el('a','Apri in Todoist ↗');a.href=t.url;a.target='_blank';a.rel='noopener noreferrer';box.append(el('br'),a)}host.append(box);
+ }
+ const how=el('details');how.append(el('summary','Come indicare una delega o un’attesa'),el('p','Usa una sezione o etichetta “In attesa” o “Delegata”. Nella descrizione aggiungi due righe, per esempio “Referente: Luca” e “Ricontatto: 2026-12-18”.'));host.append(how);
+ const archive=el('details');archive.append(el('summary','Riepilogo del briefing'));host.append(archive);
+ renderOperations('In attesa');if(host.nextElementSibling)archive.append(host.nextElementSibling);
 }

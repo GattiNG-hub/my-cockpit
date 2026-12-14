@@ -24,6 +24,6 @@ Deno.serve(async(req)=>{
  const [projects,tasks,sections]=await Promise.all([read('projects'),read('tasks'),read('sections')]);
  const active=projects.filter(p=>!p.is_archived&&!p.is_deleted&&!p.inbox_project&&!p.is_inbox_project&&p.name.trim().toLowerCase()!=='vallina');
  const allowed=new Set(active.map(p=>p.id));const names=new Map(sections.map(s=>[s.id,s.name]));
- return reply(200,{projects:active.map(p=>({id:p.id,name:p.name,parent:p.parent_id})),tasks:tasks.filter(t=>allowed.has(t.project_id)&&!t.is_completed&&!t.checked&&!t.is_deleted).map(t=>({id:t.id,project_id:t.project_id,parent:t.parent_id,title:t.content,labels:t.labels||[],section:names.get(t.section_id)||'',priority:t.priority,order:t.child_order,due_date:t.due?.date?.slice(0,10)||null,deadline:t.deadline?.date||null}))});
+ return reply(200,{projects:active.map(p=>({id:p.id,name:p.name,parent:p.parent_id,description:p.description||''})),tasks:tasks.filter(t=>allowed.has(t.project_id)&&!t.is_completed&&!t.checked&&!t.is_deleted).map(t=>({id:t.id,project_id:t.project_id,parent:t.parent_id,title:t.content,description:(t.description||'').slice(0,1200),labels:t.labels||[],section:names.get(t.section_id)||'',priority:t.priority,order:t.child_order,due_date:t.due?.date?.slice(0,10)||null,deadline:t.deadline?.date||null}))});
  }catch{return reply(502,{error:'Progetti non disponibili'});}
 });
