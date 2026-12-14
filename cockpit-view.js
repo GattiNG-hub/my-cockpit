@@ -1,6 +1,6 @@
 /* Presentation only; calendar connections, authorization and sync endpoints stay unchanged. */
 let weekOffset=0, selectedDay='', weekKey='', weekRows=[], weekStatus='idle', weekLive=null, weekReadActive=false, weekLegacy=false;
-let briefPane='Sintesi';
+let briefPane='Cosa cambia';
 const sourceGroups=()=>[
   {label:'Todoist', feed:liveTasks, error:taskError, expected:['Todoist'], sync:syncTasks},
   {label:'Outlook NG',feed:liveCalendar,error:calendarError,expected:['Microsoft'],sync:syncCalendar},
@@ -245,13 +245,86 @@ function editorialBlock(key,label){
   const link=el('p');if(typeof item?.title==='string')link.append(el('span',item.title+' · '));safeLink(link,item||{});box.append(link);
  }
 }
+function briefingChanges(current,previous){
+ const sections=[['priorities','Priorità'],['decisions','Decisioni'],['risks','Rischi'],['review','Revisione'],['nis2','NIS2'],['outfits','Outfit'],['outfitChecklist','Abbigliamento'],['news','Italia'],...editorialGroups.flatMap(([group,items])=>items.map(([key,label])=>[key,group+' · '+label]))];
+ const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
+ const changes=[],steady=[],unknown=[];
+ function entries(r,key){
+  const block=r?.editorial?.[key];
+  const items=block?block.items:r?.[key];
+  if(block?.state==='not_checked'||!Array.isArray(items))return null;
+  return items.map(x=>typeof x==='string'?{title:x}:x).filter(x=>x&&(x.title||x.description));
+ }
+ for(const [key,label] of sections){
+  const list=entries(current,key),before=entries(previous,key);
+  if(!list)continue;
+  for(const x of list){
+   const old=before?.find(y=>x.id!=null&&y.id===x.id)||
+    before?.find(y=>x.title&&norm(x.title)===norm(y.title))||
+    before?.find(y=>x.url&&x.url===y.url&&before.filter(z=>z.url===x.url).length===1&&list.filter(z=>z.url===x.url).length===1);
+   const fields=['title','description','dueDate','time','action','impact'];
+   const same=old&&fields.every(k=>norm(x[k])===norm(old[k]));
+   const target=!before?unknown:same?steady:changes;
+   target.push({x,label,old,status:!before?'':same?'Invariato':old?'Aggiornato':'Nuovo'});
+  }
+ }
+ return {changes,steady,unknown};
+}
+function renderChanges(){
+ if(report===demo){
+  msg(contentCard('Cosa cambia'),'Nessun briefing salvato. Il confronto sarà disponibile con due edizioni.');
+  return;
+ }
+ const previous=reports.find(r=>r.date<report.date);
+ const {changes,steady,unknown}=briefingChanges(report,previous);
+ const date=d=>d.split('-').reverse().join('/');
+ const box=contentCard(previous?'Cosa cambia · '+changes.length:'Prima edizione disponibile');
+ msg(box,previous?date(previous.date)+' → '+date(report.date)+' · Confronto delle voci presenti nelle sezioni disponibili in entrambe le edizioni.':'Manca un’edizione precedente per il confronto.');
+ if(previous&&!changes.length)msg(box,steady.length?'Nessuna variazione rilevata nelle voci confrontabili.':'Nessuna voce confrontabile.');
+ function item(host,{x,label,old,status}){
+  const row=el('div');
+  row.style.cssText='padding:16px 0;border-top:1px solid currentColor; border-color:rgba(127,140,155,.28);overflow-wrap:anywhere';
+  row.append(el('small',[x.time,label,status].filter(Boolean).join(' · ')));
+  const title=el('h4',x.title||x.description);title.style.margin='6px 0';row.append(title);
+  if(x.title&&x.description)row.append(el('p',x.description));
+  if(x.impact)row.append(el('p',x.impact));
+  if(x.action)row.append(el('strong',x.action));
+  if(x.dueDate)msg(row,'Scadenza · '+x.dueDate);
+  if(x.source)msg(row,x.source);
+  safeLink(row,x);
+  if(old&&status==='Aggiornato'){
+   const d=el('details');d.append(el('summary','Edizione precedente · '+date(previous.date)));
+   d.append(el('p',[old.title,old.description,old.time,old.dueDate,old.impact,old.action].filter(Boolean).join(' · ')));row.append(d);
+  }
+  host.append(row);
+ }
+ function fold(host,title,list){
+  if(!list.length)return;
+  const d=el('details');d.append(el('summary',title+' · '+list.length));
+  list.forEach(v=>item(d,v));host.append(d);
+ }
+ changes.slice(0,3).forEach(v=>item(box,v));
+ fold(box,'Altri aggiornamenti',changes.slice(3));
+ const follow=steady.filter(v=>['Priorità','Decisioni','Rischi'].includes(v.label));
+ if(follow.length){
+  const a=contentCard('Invariato · Da seguire');
+  item(a,follow[0]);fold(a,'Altre voci da seguire',follow.slice(1));
+ }
+ const more=contentCard('Approfondimenti');
+ fold(more,'Già presenti',steady.filter(v=>!follow.includes(v)));
+ if(!previous)unknown.slice(0,3).forEach(v=>item(box,v));
+ fold(more,previous?'Senza confronto':'Altre voci',previous?unknown:unknown.slice(3));
+ const links=el('div');links.className='toolbar compact';more.append(links);
+ for(const name of ['Sintesi','Meteo e outfit','NIS2','Archivio'])btn(name,()=>{briefPane=name;render();},links);
+}
 function renderBrief(){
- const a=contentCard('Inizio giornata');a.classList.add('brief-top');
- const groups=['Sintesi','Lavoro','Italia','Mondo','Sport','Radar','Trend','Meteo e outfit','NIS2','Revisione','Archivio'];
+ const a=contentCard('Briefing');a.classList.add('brief-top');
+ const groups=['Cosa cambia','Sintesi','Lavoro','Italia','Mondo','Sport','Radar','Trend','Meteo e outfit','NIS2','Revisione','Archivio'];
  msg(a,report===demo?'Nessuna edizione importata.':report.date===romeDate()?'Edizione di oggi':'Archivio · '+report.date+' (non è il briefing di oggi)');
  if(report!==demo&&report.coverageNote)msg(a,report.coverageNote);
  const tabs=el('div');tabs.className='toolbar compact';tabs.setAttribute('aria-label','Sezioni del briefing');a.append(tabs);
  for(const name of groups){const b=btn(name,()=>{briefPane=name;render();},tabs);b.setAttribute('aria-pressed',String(briefPane===name));}
+ if(briefPane==='Cosa cambia')renderChanges();
  if(briefPane==='Sintesi'){
   rows(contentCard('Da non perdere','wide'),report===demo?[]:report.priorities);
   rows(contentCard('Decisioni da prendere','narrow'),report===demo?[]:report.decisions);
@@ -276,7 +349,7 @@ function renderBrief(){
  }
  if(briefPane==='NIS2'){if(report.editorial?.nis2)editorialBlock('nis2','NIS2 · Italia');else rows(contentCard('NIS2 · Italia'),report===demo?[]:report.nis2);}
  if(briefPane==='Revisione'){rows(contentCard('Controllo organizzativo','wide'),report===demo?[]:report.review);rows(contentCard('Rischi e conflitti','narrow'),report===demo?[]:report.risks);}
- if(briefPane==='Archivio'){const archive=contentCard('Briefing salvati');if(!reports.length)msg(archive,'Archivio vuoto.');for(const r of reports)btn(r.date,()=>{report=r;briefPane='Sintesi';render();},archive);}
+ if(briefPane==='Archivio'){const archive=contentCard('Briefing salvati');if(!reports.length)msg(archive,'Archivio vuoto.');for(const r of reports)btn(r.date,()=>{report=r;briefPane='Cosa cambia';render();},archive);}
 }
 function renderDebug(){
  if(!session)return;
