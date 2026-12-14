@@ -123,16 +123,47 @@
     return container;
   }
 
+  function actionPlan(tasks,links=[]){
+    const norm=s=>String(s||'').trim().toLowerCase().replace(/[_-]+/g,' ');
+    const done=t=>/^(done|completed|closed|completat[oa]|chius[oa]|fatt[oa]|conclus[oa]|cancell?ed|annullat[oa]|duplicate|archiviat[oa]|finito)\b/.test(norm(t.status));
+    const signal=t=>[t.status,t.section,...(t.labels||[])].map(norm);
+    const open=tasks.filter(t=>!t.archived&&!done(t)&&(!t.kind||t.kind==='issue'));
+    const parents=new Set(open.map(t=>t.parent).filter(Boolean));
+    const gated=new Set(links.filter(l=>l.successor_kind==='issue'&&tasks.some(t=>t.kind===l.predecessor_kind&&t.id===l.predecessor_id&&!t.archived&&!done(t))).map(l=>l.successor_id));
+    const blocked=t=>gated.has(t.id)||signal(t).some(x=>/\b(attesa|waiting|blocked|bloccat[oa]|sospes[oa]|delegat[oa]|someday|on hold)\b/.test(x));
+    const rank=t=>signal(t).some(x=>/\b(next( action)?|prossima azione)\b/.test(x))?0:signal(t).some(x=>/in corso|in progress|started/.test(x))?1:2;
+    const due=t=>[t.due_date,t.deadline].filter(Boolean).sort()[0]||'9999';
+    const byId=new Map(open.map(x=>[x.id,x]));
+    function ready(t){const seen=new Set();while(t){if(seen.has(t.id)||blocked(t))return false;seen.add(t.id);t=byId.get(t.parent)}return true}
+    const eligible=open.filter(t=>!parents.has(t.id)&&ready(t)).sort((a,b)=>rank(a)-rank(b)||due(a).localeCompare(due(b))||(b.priority||1)-(a.priority||1)||(a.order??999)-(b.order??999)||String(a.wbs_code||a.title).localeCompare(String(b.wbs_code||b.title),'it',{numeric:true}));
+    return {next:eligible[0],open,eligible};
+  }
+  function remoteCards(feed){
+    const cards=[];
+    for(const p of feed.projects){
+      const tasks=feed.tasks.filter(t=>t.project_id===p.id);
+      if(/^progetti (attivi|da chiarire)$/i.test(p.name.trim())&&tasks.length){
+        const ids=new Set(tasks.map(t=>t.id));
+        for(const root of tasks.filter(t=>!ids.has(t.parent))){
+          const family=new Set([root.id]);
+          for(let size=0;size!==family.size;){size=family.size;for(const t of tasks)if(family.has(t.parent))family.add(t.id)}
+          cards.push({id:'td-task:'+root.id,name:root.title,source:p.name,remote:true,url:'task/'+encodeURIComponent(root.id),tasks:tasks.filter(t=>t.id!==root.id&&family.has(t.id))});
+        }
+      }else cards.push({id:'td:'+p.id,name:p.name,source:'Todoist',remote:true,url:'project/'+encodeURIComponent(p.id),tasks});
+    }
+    return cards;
+  }
   function start() {
     let draft = takeSiriDraft();
     let draftOrigin = draft ? "siri" : "written";
-    let selectedProject = "";
+    let selectedProject = "",query="",mode="Tutti",ideas=!!draft;
+    const home=()=>{selectedProject="";ideas=false;query="";mode="Tutti"};
     let showArchived = false;
     let ideaNotice = "";
     const captureSiri = () => {
       const incoming = takeSiriDraft();
       if (!incoming) return false;
-      draft = incoming;
+      ideas=true;draft = incoming;
       draftOrigin = "siri";
       return true;
     };
@@ -140,7 +171,7 @@
       draft = "";
       draftOrigin = "written";
       selectedProject = "";
-      showArchived = false;
+      showArchived = false;home();
       ideaNotice = "";
     };
     const hasDraft = () => Boolean(draft);
@@ -169,13 +200,17 @@
       const mutate = async (resource, method, query, values) => {
         if (!alive()) return;
         await rest(resource, query, method, values);
-        if (alive()) redraw();
+        if (alive()){if(resource==="cockpit_projects"&&method==="POST")home();redraw();}
       };
 
       try {
-        if (group === "My Ideas Zero") {
+        const tabs=el('div');tabs.className='pr-tabs';section.append(tabs);
+        for(const [text,fn,on] of [['Progetti',()=>{selectedProject='';ideas=false;redraw()},!ideas],['Idee',()=>{ideas=true;redraw()},ideas],['Aggiorna',()=>redraw(),false]]){
+          const b=el('button',text);b.onclick=fn;if(text!=='Aggiorna')b.setAttribute('aria-pressed',String(on));tabs.append(b);
+        }
+        if (ideas) {
           let proposals = [];
-          const capture = formFor(section, "Salva in My Ideas Zero", async data => {
+          const capture = formFor(section, "Salva idea", async data => {
             const body = String(data.get("body")).trim();
             if (!body) throw Error("Scrivi o detta un’idea.");
             const entries = proposals.length ? proposals.map(({ text, intent }) => ({
@@ -272,7 +307,7 @@
             if (!project) {
               const promote = formFor(details(item, "Trasforma in progetto"), "Crea progetto da questa idea", async data => {
                 await rest("rpc/cockpit_promote_idea", "", "POST", { idea_id: row.id, project_name: data.get("name") });
-                if (alive()) redraw();
+                if(alive()){home();redraw();}
               });
               field(promote.form, "Nome progetto", "name", row.body.split("\n")[0].slice(0, 250), { required: true, maximum: 250 });
               promote.finish();
@@ -322,25 +357,98 @@
           field(edit.form, "Stato", "status", row.status ?? "Pianificato", { maximum: 100, required: true });
           edit.finish();
         };
-        projectForm(details(section, "Nuovo progetto"));
-        const toggle = el("button", showArchived ? "Nascondi progetti archiviati" : "Mostra progetti archiviati");
-        toggle.onclick = () => { showArchived = !showArchived; redraw(); };
-        section.append(toggle);
-        const projects = await list("cockpit_projects", "select=id,name,description,status,archived&order=name.asc,id.asc" + (showArchived ? "" : "&archived=eq.false"));
-        if (!alive()) return;
-        if (!projects.length) section.append(el("p", "Nessun progetto disponibile."));
-        const chooser = el("div");
-        const projectPane = el("div");
-        section.append(chooser, projectPane);
-        for (const project of projects) {
-          const choice = el("button", project.name);
-          choice.setAttribute("aria-pressed", String(project.id === selectedProject));
-          choice.onclick = () => { selectedProject = project.id; redraw(); };
-          chooser.append(choice);
+        const tools=el('div');tools.className='pr-tools';
+        const search=el('input');search.type='search';search.placeholder='Cerca progetto o attività';search.value=query;search.setAttribute('aria-label',search.placeholder);
+        const filter=el('select');filter.setAttribute('aria-label','Filtra progetti');
+        for(const label of ['Tutti','Todoist','Cockpit','Senza azione','Archiviati']){
+          const option=el('option',label);option.value=label;filter.append(option);
         }
-        const project = projects.find(row => row.id === selectedProject);
-        if (!project) return;
-        projectPane.append(el("h3", project.name), el("p", project.status));
+        filter.value=mode;
+        tools.append(search,filter);
+        const newBox=details(section,'＋ Nuovo progetto nel Cockpit');projectForm(newBox);
+        const info=el('p','Caricamento progetti…');info.className='pr-info';info.setAttribute('role','status');
+        const chooser=el('div');chooser.className='pr-grid';
+        const projectPane=el('div');projectPane.className='pr-pane';
+        section.append(tools,info,chooser,projectPane);
+        let cards=[],loading=false;
+        const link=(label,path)=>{const a=el('a',label);a.href='https://app.todoist.com/app/'+path;a.target='_blank';a.rel='noopener noreferrer';return a};
+        function draw(){
+          chooser.replaceChildren();
+          const visible=cards.filter(p=>(mode==='Archiviati'?p.archived:!p.archived)&&
+            (mode!=='Todoist'||p.remote)&&(mode!=='Cockpit'||!p.remote)&&(mode!=='Senza azione'||!p.plan.next)&&
+            (!query.trim()||p.name.toLowerCase().includes(query.trim().toLowerCase())||matchesSearch([p.name,...p.plan.open.map(t=>t.title)].join(' '),query)));
+          if(!visible.length)chooser.append(el('p','Nessun progetto per questo filtro.'));
+          for(const p of visible){
+            const {next,open}=p.plan;
+            const button=el('button');button.className='pr-card';button.type='button';
+            const badge=el('span',p.name.trim().slice(0,2).toUpperCase());badge.className='pr-badge';badge.setAttribute('aria-hidden','true');
+            const title=el('span');title.className='pr-title';
+            title.append(badge,el('strong',p.name),el('span','›'));
+            const meta=el('small',[p.source,p.archived?'Archiviato':p.status,open.length+(open.length===1?" aperta":" aperte")].filter(Boolean).join(' · '));
+            const action=el('span');action.className='pr-action';
+            const due=next&&[next.due_date,next.deadline].filter(Boolean).sort()[0];
+            action.append(el('small','NEXT ACTION'+(due?' · '+due.split('-').reverse().join('/') :'')),el('b',p.archived?'Progetto archiviato':next?.title||(open.length?'In attesa o bloccato':'Da definire')));
+            button.append(title,meta,action);
+            button.onclick=()=>{selectedProject=p.id;redraw();window.scrollTo(0,0)};
+            chooser.append(button);
+          }
+        }
+        search.oninput=()=>{query=search.value;draw()};
+        filter.onchange=()=>{mode=filter.value;draw()};
+        async function refresh(){
+          if(loading||!alive())return;
+          loading=true;
+          try{
+            const [local,remote]=await Promise.allSettled([
+              Promise.all([list('cockpit_projects','select=id,name,description,status,archived,created_at&order=created_at.desc,id.asc'),
+                list('cockpit_project_items','select=project_id,id,kind,title,status,due_date,archived,wbs_code&kind=in.(issue,milestone)&order=project_id.asc,kind.asc,id.asc'),
+                list('cockpit_project_dependencies','select=project_id,predecessor_kind,predecessor_id,successor_kind,successor_id&order=project_id.asc,predecessor_kind.asc,predecessor_id.asc,successor_kind.asc,successor_id.asc')]),
+              api('/functions/v1/cockpit-projects-read','POST',{})
+            ]);
+            if(!alive())return;
+            const notes=[];
+            if(remote.status==='fulfilled'&&Array.isArray(remote.value?.projects)&&Array.isArray(remote.value?.tasks)){
+              cards=[...remoteCards(remote.value),...cards.filter(p=>!p.remote)];
+            }else notes.push('Todoist non aggiornato');
+            if(local.status==='fulfilled'){
+              const [projects,items,deps]=local.value;
+              cards=[...cards.filter(p=>p.remote),...projects.map(p=>({...p,source:'Cockpit',tasks:items.filter(i=>i.project_id===p.id),links:deps.filter(i=>i.project_id===p.id)}))];
+            }else notes.push('Cockpit non aggiornato');
+            for(const p of cards)p.plan=actionPlan(p.tasks,p.links);
+            cards.sort((a,b)=>Number(!!b.plan.next)-Number(!!a.plan.next)||(a.plan.next?.due_date||'9999').localeCompare(b.plan.next?.due_date||'9999')||a.name.localeCompare(b.name,'it'));
+            info.textContent=[cards.filter(p=>!p.archived).length+' progetti',...notes,new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})].join(' · ');
+            if(!selectedProject)draw();
+          }finally{loading=false}
+        }
+        await refresh();if(!alive())return;
+        const project=cards.find(p=>p.id===selectedProject);
+        if(!project){
+          selectedProject='';draw();
+          const poll=()=>{if(!alive()){clearInterval(timer);window.removeEventListener('focus',poll);return}
+            if(!document.hidden&&!newBox.open&&!chooser.contains(document.activeElement))void refresh()};
+          const timer=setInterval(poll,120000);window.addEventListener('focus',poll);
+          return;
+        }
+        tools.hidden=true;chooser.hidden=true;newBox.hidden=true;
+        const back=el('button','← Tutti i progetti');back.onclick=()=>{selectedProject='';redraw()};projectPane.append(back);
+        const select=el('select');select.setAttribute('aria-label','Cambia progetto');
+        for(const p of cards.filter(p=>!p.archived||p===project)){const option=el('option',p.name+' · '+p.source);option.value=p.id;select.append(option)}
+        select.value=project.id;select.onchange=()=>{selectedProject=select.value;redraw()};projectPane.append(select);
+        const focus=el('div');focus.className='pr-focus';
+        focus.append(el('h3',project.name),el('small','NEXT ACTION'),el('strong',project.plan.next?.title||(project.plan.open.length?'In attesa o bloccato':'Da definire')));
+        const next=project.plan.next;
+        if(next?.due_date)focus.append(el('span',next.due_date.split('-').reverse().join('/')));
+        projectPane.append(focus);
+        if(project.remote){
+          projectPane.append(link('Apri in Todoist ↗',project.url));
+          const ready=new Set(project.plan.eligible);
+          for(const task of [...project.plan.eligible,...project.plan.open.filter(t=>!ready.has(t))]){
+            const a=link(task.title,'task/'+encodeURIComponent(task.id));a.className='pr-task';
+            const note=[task.section,task.due_date,...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));projectPane.append(a)
+          }
+          return;
+        }
+        projectPane.append(el('small',project.status));
         if (project.description) {
           const description = el("p", project.description);
           description.className = "zero-text";
@@ -431,7 +539,7 @@
           filter.set("project_id", "eq." + project.id);
           formFor(link, "Rimuovi dipendenza", () => mutate("cockpit_project_dependencies", "DELETE", filter.toString())).finish();
         }
-        for (const row of items) {
+        for (const row of items.sort((a,b)=>Number(b.id===next?.id)-Number(a.id===next?.id))) {
           const node = details(projectPane, types[row.kind] + " · " + row.title);
           node.append(el("p", [row.status, row.due_date, row.archived ? "Archiviato" : ""].filter(Boolean).join(" · ")));
           if (row.description) {
@@ -452,7 +560,7 @@
             formFor(node, row.archived ? "Ripristina elemento" : "Archivia elemento", () =>
               mutate("cockpit_project_items", "PATCH", filter, { archived: !row.archived })).finish();
           }
-          if (Object.keys(row.source).length) {
+          if (Object.keys(row.source||{}).length) {
             const metadata = details(node, "Dati originali");
             metadata.append(el("pre", JSON.stringify(row.source, null, 2)));
           }
@@ -461,7 +569,7 @@
         if (alive()) section.append(el("p", error.message || "Caricamento non riuscito"));
       }
     }
-    return { render, clear, captureSiri, hasDraft };
+    return { render, clear, captureSiri, hasDraft, home };
   }
 
   globalThis.CockpitZero = { start };

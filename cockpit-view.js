@@ -156,40 +156,20 @@ async function loadWeek(){
  weekKey=key;weekStatus='loading';weekRows=[];weekLive=null;
  const q=new URLSearchParams({select:'report_date,payload',limit:'7'});
  q.append('report_date','gte.'+key);q.append('report_date','lte.'+days[6]);
- if(active==='Agenda')render();
+ if(active==='TODAY')render();
  const [stored,live]=await Promise.allSettled([api('/rest/v1/cockpit_agenda_snapshots?'+q),loadFutureRange(days)]);
  if(user!==session||weekKey!==key)return;
  weekRows=stored.status==='fulfilled'&&Array.isArray(stored.value)?stored.value:[];
  weekStatus=stored.status==='fulfilled'?'ready':'error';
  weekLive=live.status==='fulfilled'?live.value:null;
- if(active==='Agenda')render();
-}
-function renderToday(){
- if(!session){msg(contentCard('La tua giornata privata'),authReady?'Accedi per vedere appuntamenti, scadenze e prossime azioni.':'Ripristino dell’accesso in corso.');return;}
- sourceNotice();
- const today=romeDate(), data=partition(unifiedAgenda().concat(waitingProjects));
- const {events,tasks,waiting}=data;
- const upcoming=events.find(x=>x.time&&x.time>=currentTime());
- const top=el('article');top.className='full next';const eyebrow=el('p',upcoming?'PROSSIMO · '+upcoming.time:'PROSSIMO IMPEGNO');eyebrow.className='eyebrow';
- top.append(eyebrow,el('h3',upcoming?displayTitle(upcoming):'Nessun altro appuntamento con orario nei dati disponibili'));
- if(upcoming){if(upcoming.scope)msg(top,upcoming.scope);safeLink(top,upcoming);}
- $('content').append(top);
- agendaRows(contentCard('Appuntamenti','wide'),events,'Nessun appuntamento nei dati disponibili.');
- agendaRows(contentCard('Da fare','narrow'),tasks,'Nessuna scadenza nei dati disponibili.','task');
- if(waiting.length)agendaRows(contentCard('In attesa','narrow'),waiting,'','waiting');
- if(report!==demo&&report.date===today&&report.decisions?.length)rows(contentCard('Da decidere','narrow'),report.decisions);
- renderOrganizational(data);
- renderFamilyChecks(data);
- renderConflicts(data);
- const go=contentCard('Pianifica con più contesto','full');
- btn('Apri Agenda',()=>navigate('Agenda'),go);btn('Apri Briefing',()=>navigate('Briefing'),go).className='brief-link';
+ if(active==='TODAY')render();
 }
 function renderWeek(){
  if(!session){msg(contentCard('Agenda privata'),'Accedi per consultare i dati disponibili.');return;}
  sourceNotice();
  const today=romeDate(), dates=weekDates(today,weekOffset);
  if(!dates.includes(selectedDay))selectedDay=dates.includes(today)?today:dates[0];
- const box=contentCard('Settimana'), controls=el('div');controls.className='toolbar compact';box.append(controls);
+ const box=contentCard('Agenda'), controls=el('div');controls.className='toolbar compact';box.append(controls);
  for(const [text,change] of [['Precedente',-1],['Questa settimana',0],['Successiva',1]])btn(text,()=>{weekOffset=change?weekOffset+change:0;selectedDay='';void loadWeek();},controls);
  const dateLabel=el('p',dateAt(dates[0],{day:'numeric',month:'long'})+' – '+dateAt(dates[6],{day:'numeric',month:'long',year:'numeric'}));box.append(dateLabel);
  const tiles=el('div');tiles.className='week';box.append(tiles);
@@ -441,10 +421,10 @@ function renderBrief(){
  const changed=new Map(diff.changes.map(v=>[v.x,v.status]));
  if(!live||!saved){
   const bar=div('bm-alert',saved?'Archivio · '+date(r.date)+' · Dati storici':'Edizione non disponibile');
-  if(saved&&report!==reports[0])btn('Ultima edizione',()=>{report=reports[0];render();window.scrollTo(0,0)},bar);
+  if(saved)btn('Torna a TODAY',()=>{report=reports.find(x=>x.date===day)||demo;render();window.scrollTo(0,0)},bar);
   host.append(bar);
  }
- const data=partition(session?(live?unifiedAgenda():arr(r.agenda)):[]);
+ const data=partition(session?(live?unifiedAgenda().concat(waitingProjects):arr(r.agenda)):[]);
  const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
  const todo=[...data.tasks].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
  const pri=arr(r.priorities),dec=arr(r.decisions);
@@ -484,6 +464,11 @@ function renderBrief(){
   btn('Promemoria ↗',()=>{agenda.open=true;agenda.scrollIntoView({block:'start'})},titleRow).className='bm-link';
  }
  const w=live&&weatherNow?.date===day?weatherNow:null;
+ if(session){
+  const week=group(host,'Agenda settimanale','bm-card bm-more today-week');
+  if(weekStatus!=='idle')collect(week,renderWeek);
+  week.ontoggle=()=>{if(week.isConnected&&week.open&&weekStatus==='idle')void loadWeek()};
+ }
  const forecast=div('bm-forecast'),left=div('');
  left.append(div('bm-label',live?'Firenze · Meteo e outfit':'Outfit archiviato','small'));
  if(w){
@@ -608,10 +593,10 @@ function renderDebug(){
 let waitingProjects=[];
 async function loadWaitingProjects(current){
  try{
-  const q=new URLSearchParams({select:'title,due_date,status',kind:'eq.task',archived:'eq.false',status:'ilike.In attesa*',order:'due_date.asc.nullslast,title.asc',limit:'12'});
+  const q=new URLSearchParams({select:'title,due_date,status',kind:'eq.issue',archived:'eq.false',status:'ilike.In attesa*',order:'due_date.asc.nullslast,title.asc',limit:'12'});
   const data=await api('/rest/v1/cockpit_project_items?'+q);
   if(current!==session)return;
   waitingProjects=Array.isArray(data)?data.filter(x=>x&&typeof x.title==='string').map(x=>({kind:'waiting',title:x.title,dueDate:/^\d{4}-\d{2}-\d{2}$/.test(x.due_date||'')?x.due_date:''})):[];
-  if(active==='Oggi')render();
+  if(active==='TODAY')render();
  }catch{} // Supplemental list: never block today's agenda on missing project metadata.
 }
