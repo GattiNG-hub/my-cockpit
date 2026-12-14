@@ -317,6 +317,77 @@ function renderChanges(){
  const links=el('div');links.className='toolbar compact';more.append(links);
  for(const name of ['Sintesi','Meteo e outfit','NIS2','Archivio'])btn(name,()=>{briefPane=name;render();},links);
 }
+const wardrobeState=new WeakMap();
+function wardrobeParts(text){
+ const parts=[[],[]],seen=new Set();
+ const rules=[
+ [0,0,/cappott/],[0,1,/sciarpa/],[0,2,/berretto|cappello/],[0,3,/parka/],
+ [1,4,/mezza zip|mezzo zip/],[1,5,/(chino|pantalon).*blu/],[1,6,/clarks|scarpe.*marron/],
+ [1,8,/polo.*(panna|avorio|crema)/],[1,9,/(chino|pantalon).*(tortora|beige)/],[1,11,/camicia.*(righe|azzurr)/],
+ [1,12,/blazer.*(blu|navy)/],[1,13,/magli.*(blu|navy)/],[1,14,/camicia.*bianc/],[1,15,/sneaker.*bianc/]];
+ for(const raw of text.split(/[,;.\n]+|\s+(?:e|con)\s+(?=(?:sciarpa|berretto|cappott|parka|camicia|polo|chino|magli|scarpe|clarks|blazer|calzini|sneaker))/i)){
+  const part=raw.trim(),s=part.toLowerCase();
+  if(!s||/^(niente|senza|no |evita|non )/.test(s))continue;
+  const match=rules.find(([,,re])=>re.test(s));
+  if(!match)continue;
+  const [zone,id]=match;
+  parts[zone].push(part[0].toUpperCase()+part.slice(1));seen.add(id);
+ }
+ if(seen.has(4))seen.delete(11);
+ return {parts,ids:[...seen]};
+}
+function renderWardrobe(){
+ const list=report===demo?[]:(report.outfits||[]).filter(Boolean);
+ const checks=report===demo?[]:report.outfitChecklist||[];
+ const box=contentCard('Outfit a strati');
+ if(!list.length){msg(box,'Nessuna proposta in questa edizione.');rows(contentCard('Checklist abbigliamento'),checks);return;}
+ if(!wardrobeState.has(report))wardrobeState.set(report,{index:0,checked:new Set()});
+ const state=wardrobeState.get(report);
+ const wrap=el('div');wrap.className='lookbook';box.append(wrap);
+ const tabs=el('div');tabs.className='look-tabs';wrap.append(tabs);
+ const panel=el('div');wrap.append(panel);
+ function draw(){
+  panel.replaceChildren();
+  [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.index)));
+  const x=list[state.index],text=String(x.description||x.title||x);
+  const {parts,ids}=wardrobeParts(text);
+  for(const z of [0,1]){
+   if(!parts[z].length)continue;
+   const band=el('div');band.className='look-band';
+   const copy=el('div');copy.append(el('h4',z?'02   Al chiuso':'01   All’aperto'));
+   if(z&&parts[0].length)copy.append(el('small','Togli gli strati esterni'));
+   parts[z].forEach(t=>copy.append(el('p',t)));
+   const photos=el('div');photos.className='look-photos';
+   const picks=ids.filter(i=>z?i>=4:i<4);
+   picks.sort((a,b)=>Number([0,3,4,8].includes(b))-Number([0,3,4,8].includes(a)));
+   for(const i of picks){
+    const pic=el('span');pic.setAttribute('aria-hidden','true');
+    pic.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*100/3)+'%';photos.append(pic);
+   }
+   if(picks.length===3)photos.classList.add('trio');
+   band.append(copy,photos);panel.append(band);
+  }
+  if(ids.length)msg(panel,'Immagini indicative · I colori e i modelli possono variare.');
+  const detail=el('details');detail.open=!ids.length||parts.flat().length<text.split(/[,;.] */).filter(Boolean).length-1;
+  detail.append(el('summary','Suggerimento completo'),el('p',text));safeLink(detail,x);panel.append(detail);
+  const todo=el('div');todo.className='look-check';
+  const lines=checks.filter(c=>/prima di uscire/i.test(c?.title||'')).map(c=>c.description).filter(Boolean);
+  if(lines.length){
+   todo.append(el('strong','Prima di uscire'));
+   for(const line of lines.join(', ').replace(/\.$/,'').split(/[,;]|\s+e\s+(?=strato|calzini|cintura|sciarpa|berretto)/i).map(s=>s.trim()).filter(Boolean)){
+    const label=el('label'),input=el('input');input.type='checkbox';input.checked=state.checked.has(line);
+    input.onchange=()=>input.checked?state.checked.add(line):state.checked.delete(line);
+    label.append(input,el('span',line));todo.append(label);
+   }
+   panel.append(todo);
+  }
+  const rest=checks.filter(c=>!c?.description||!/prima di uscire/i.test(c.title||''));
+  if(rest.length)rows(panel,rest);
+ }
+ list.forEach((v,i)=>btn(String(v.title||'Proposta '+(i+1)).replace(/^[A-Z] · (Se resti )?/,'').replace(/ consigliato$/i,'').replace(/^più/,'Più'),()=>{state.index=i;draw()},tabs));
+ draw();
+}
+
 function renderBrief(){
  const a=contentCard('Briefing');a.classList.add('brief-top');
  const groups=['Cosa cambia','Sintesi','Lavoro','Italia','Mondo','Sport','Radar','Trend','Meteo e outfit','NIS2','Revisione','Archivio'];
@@ -344,8 +415,8 @@ function renderBrief(){
   for(const [key,label] of sections)editorialBlock(key,label);
  }
  if(briefPane==='Meteo e outfit'){
-  const w=contentCard('Meteo Firenze','half');if(report===demo||report.date===romeDate())renderWeather(w);else msg(w,'Meteo storico non archiviato. Il meteo di oggi non è mostrato come dato storico.');
-  rows(contentCard('Due alternative outfit','half'),report===demo?[]:report.outfits);rows(contentCard('Checklist abbigliamento'),report===demo?[]:report.outfitChecklist);
+  const w=contentCard('Meteo Firenze');if(report===demo||report.date===romeDate())renderWeather(w);else msg(w,'Meteo storico non archiviato. Il meteo di oggi non è mostrato come dato storico.');
+  renderWardrobe();
  }
  if(briefPane==='NIS2'){if(report.editorial?.nis2)editorialBlock('nis2','NIS2 · Italia');else rows(contentCard('NIS2 · Italia'),report===demo?[]:report.nis2);}
  if(briefPane==='Revisione'){rows(contentCard('Controllo organizzativo','wide'),report===demo?[]:report.review);rows(contentCard('Rischi e conflitti','narrow'),report===demo?[]:report.risks);}
