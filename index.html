@@ -5,7 +5,7 @@
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON</button><input id="file" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="cockpit-zero.js?v=roadmap-20261214"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=morning-2"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="cockpit-zero.js?v=roadmap-20261214"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=morning-3"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['Oggi','Oggi'],['Agenda','Agenda'],['My Projects Zero','Progetti'],['My Ideas Zero','Idee'],['Briefing','Briefing'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()?'My Ideas Zero':new URLSearchParams(location.search).get('vista')==='briefing'?'Briefing':'Oggi';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -135,13 +135,11 @@ auth.onAuthStateChange((_event,next)=>{
 });
 function weatherLabel(c){return c===0?'Sereno':c<=2?'Parzialmente nuvoloso':c===3?'Coperto':c<=48?'Nebbia':c<=57?'Pioviggine':c<=67?'Pioggia':c<=77?'Neve':c<=82?'Rovesci':c<=86?'Rovesci di neve':'Temporali'}
 function renderWeather(a){
- const b=btn(weatherBusy?'Caricamento meteo…':'Aggiorna meteo Firenze',loadWeather,a);b.disabled=weatherBusy;
+ const b=btn(weatherBusy?'Caricamento meteo…':'Aggiorna meteo',loadWeather,a);b.disabled=weatherBusy;
  if(weatherError)msg(a,weatherError);
  if(!weatherNow||weatherNow.date!==romeDate()){msg(a,'Previsioni odierne non disponibili');return}
- const w=weatherNow; a.append(el('h3',w.min+'° / '+w.max+'°C · '+weatherLabel(w.code)));
- for(const p of w.periods)msg(a,p.name+' · '+p.min+'–'+p.max+'°C · probabilità pioggia max '+p.rain+'% · vento max '+p.wind+' km/h');
- msg(a,'Previsioni aggiornate: '+w.at+' · fasce 06–12 e 13–23');
- const l=el('a','Dati meteorologici: Open-Meteo');l.href='https://open-meteo.com/';l.target='_blank';l.rel='noopener noreferrer';a.append(l);
+ const w=weatherNow;msg(a,w.at);
+ const l=el('a','Open-Meteo ↗');l.href='https://open-meteo.com/';l.target='_blank';l.rel='noopener noreferrer';a.append(l);
 }
 async function loadWeather(){
  if(weatherBusy)return;weatherBusy=true;weatherError='';render();

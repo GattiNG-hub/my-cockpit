@@ -279,14 +279,14 @@ function renderChanges(){
  const {changes,steady,unknown}=briefingChanges(report,previous);
  const date=d=>d.split('-').reverse().join('/');
  const box=contentCard(previous?'Cosa cambia · '+changes.length:'Prima edizione disponibile');
- msg(box,previous?date(previous.date)+' → '+date(report.date)+' · Confronto delle voci presenti nelle sezioni disponibili in entrambe le edizioni.':'Manca un’edizione precedente per il confronto.');
- if(previous&&!changes.length)msg(box,steady.length?'Nessuna variazione rilevata nelle voci confrontabili.':'Nessuna voce confrontabile.');
+ msg(box,previous?date(previous.date)+' → '+date(report.date):date(report.date));
+ if(previous&&!changes.length)msg(box,steady.length?'Nessuna variazione.':'Nessuna voce confrontabile.');
  function item(host,{x,label,old,status}){
   const row=el('div');
   row.style.cssText='padding:16px 0;border-top:1px solid currentColor; border-color:rgba(127,140,155,.28);overflow-wrap:anywhere';
   row.append(el('small',[x.time,label,status].filter(Boolean).join(' · ')));
   const title=el('h4',x.title||x.description);title.style.margin='6px 0';row.append(title);
-  if(x.title&&x.description)row.append(el('p',x.description));
+  if(old&&x.title===old.title&&x.description!==old.description&&x.description)row.append(el('p',x.description));
   if(x.impact)row.append(el('p',x.impact));
   if(x.action)row.append(el('strong',x.action));
   if(x.dueDate)msg(row,'Scadenza · '+x.dueDate);
@@ -339,7 +339,7 @@ function renderWardrobe(){
  const list=report===demo?[]:(report.outfits||[]).filter(Boolean);
  const checks=report===demo?[]:report.outfitChecklist||[];
  const box=contentCard('Outfit a strati');
- if(!list.length){msg(box,'Nessuna proposta in questa edizione.');rows(contentCard('Checklist abbigliamento'),checks);return;}
+ if(!list.length){msg(box,'Outfit non disponibile.');rows(contentCard('Checklist abbigliamento'),checks);return;}
  if(!wardrobeState.has(report))wardrobeState.set(report,{index:0,checked:new Set()});
  const state=wardrobeState.get(report);
  const wrap=el('div');wrap.className='lookbook';box.append(wrap);
@@ -354,7 +354,7 @@ function renderWardrobe(){
    if(!parts[z].length)continue;
    const band=el('div');band.className='look-band';
    const copy=el('div');copy.append(el('h4',z?'02   Al chiuso':'01   All’aperto'));
-   if(z&&parts[0].length)copy.append(el('small','Togli gli strati esterni'));
+ 
    parts[z].forEach(t=>copy.append(el('p',t)));
    const photos=el('div');photos.className='look-photos';
    const picks=ids.filter(i=>z?i>=4:i<4);
@@ -366,9 +366,12 @@ function renderWardrobe(){
    if(picks.length===3)photos.classList.add('trio');
    band.append(copy,photos);panel.append(band);
   }
-  if(ids.length)msg(panel,'Immagini indicative · I colori e i modelli possono variare.');
-  const detail=el('details');detail.open=!ids.length||parts.flat().length<text.split(/[,;.] */).filter(Boolean).length-1;
-  detail.append(el('summary','Suggerimento completo'),el('p',text));safeLink(detail,x);panel.append(detail);
+  if(!ids.length)panel.append(el('p',text));
+  else {
+   const extras=text.split(/[,;.\n]+/).map(v=>v.trim()).filter(v=>v&&!wardrobeParts(v).ids.length);
+   if(extras.length)panel.append(el('p',extras.join(' · ')));
+  }
+  safeLink(panel,x);
   const todo=el('div');todo.className='look-check';
   const lines=checks.filter(c=>/prima di uscire/i.test(c?.title||'')).map(c=>c.description).filter(Boolean);
   if(lines.length){
@@ -408,7 +411,7 @@ function renderBrief(){
   if(label)copy.append(div('bm-label',label,'small'));
   copy.append(el('strong',x.title||x.description||'Dettaglio'));row.append(copy);
   const d=group(parent,row,'bm-story');
-  const body=[x.time,x.dueDate,x.scope,x.period,x.title&&x.description,x.impact,x.action,x.source].filter(Boolean).join(' · ');
+  const body=[x.time,x.dueDate,x.scope,x.period,typeof i!=='number'&&x.title&&x.description,x.impact,x.action,x.source].filter(Boolean).join(' · ');
   if(body)d.append(el('p',body));safeLink(d,x);
   if(d.children.length===1)d.replaceWith(row);
  }
@@ -416,7 +419,7 @@ function renderBrief(){
  const diff=briefingChanges(r,prev);
  const changed=new Map(diff.changes.map(v=>[v.x,v.status]));
  if(!live||!saved){
-  const bar=div('bm-alert',saved?'Archivio · '+date(r.date)+' · Dati storici':'Nessuna edizione caricata per oggi');
+  const bar=div('bm-alert',saved?'Archivio · '+date(r.date)+' · Dati storici':'Edizione non disponibile');
   if(saved&&report!==reports[0])btn('Ultima edizione',()=>{report=reports[0];render();window.scrollTo(0,0)},bar);
   host.append(bar);
  }
@@ -429,7 +432,7 @@ function renderBrief(){
  const kind=next?(live?'Prossimo impegno':'Primo impegno'):!first?'Agenda':data.events.includes(first)?'Tutto il giorno':todo.includes(first)?'Scadenza':'Priorità';
  intro.append(div('bm-label',kind,'small'));
  if(first?.time)intro.append(div('bm-time',first.time));
- intro.append(el('h2',first?displayTitle(first):session?'Nessun impegno nei dati disponibili':'Accedi per vedere i tuoi impegni'));
+ intro.append(el('h2',first?displayTitle(first):session?'Nessun impegno rilevato':'Accedi per vedere i tuoi impegni'));
  hero.append(intro,image(8));host.append(hero);
  const plan=div('bm-card');host.append(plan);
  const counts=div('bm-counts');
@@ -455,7 +458,7 @@ function renderBrief(){
   const other=group(agenda,'Priorità, decisioni e revisione','bm-more');
   for(const [l,items] of [['Priorità',pri],['Da decidere',dec],['Rischi',arr(r.risks)],['Revisione',arr(r.review)]])items.forEach(x=>line(other,x,l));
  }
- if(!first&&!actions.length)msg(agenda,'Nessuna attività nei dati disponibili.');
+ if(!first&&!actions.length)msg(agenda,'Nessuna attività rilevata.');
  if(data.custody.length||data.uncertain.length||data.birthday.length||r.risks?.length){
   btn('Promemoria ↗',()=>{agenda.open=true;agenda.scrollIntoView({block:'start'})},titleRow).className='bm-link';
  }
@@ -480,7 +483,7 @@ function renderBrief(){
    const tile=div('');tile.append(el('small',p.name),el('strong',p.min+'° – '+p.max+'°'),el('span','Pioggia '+p.rain+'%'));
    const meter=el('meter');meter.max=100;meter.value=p.rain;meter.setAttribute('aria-label','Probabilità di pioggia');tile.append(meter,el('small','Vento '+p.wind+' km/h'));grid.append(tile);
   }weather.append(grid)}
-  const info=group(weather,'Aggiorna e verifica il meteo','bm-more');renderWeather(info);
+  renderWeather(weather);
  }else msg(weather,'Meteo storico non disponibile.');
  collect(weather,renderWardrobe);
  const categories=[
@@ -492,7 +495,7 @@ function renderBrief(){
  const labels=Object.fromEntries(editorialGroups.flatMap(([n,items])=>items.map(([k,l])=>[k,n==='Trend'?'Trend · '+l:l])));
  const news=div('bm-card bm-news');host.append(news);
  news.append(el('h3','Intorno a te'));
- if(r.coverageNote||!live)news.append(div('bm-note',(live?'Edizione di oggi':date(r.date))+(r.coverageNote?' · '+(/parzial|incomplet/i.test(r.coverageNote)?'Copertura parziale':'Note in fondo'):'') ));
+ if(/parzial|incomplet/i.test(r.coverageNote||''))news.append(div('bm-note','Copertura parziale'));
  const groups=categories.map(([name,keys,id])=>{
   const items=[],notes=[],links=[];
   for(const key of keys){
@@ -510,7 +513,7 @@ function renderBrief(){
   const v=g.items.find(v=>!featured.has(v.x.title||v.x));
   if(v){featured.add(v.x.title||v.x);story(news,v);g.lead=v}
  }
- if(!featured.size)msg(news,'Nessun titolo disponibile in questa edizione.');
+ if(!featured.size)msg(news,'Nessun titolo disponibile.');
  const rest=div('bm-card');host.append(rest);
  rest.append(el('h3','Approfondimenti'));
  for(const g of groups){
