@@ -374,7 +374,7 @@
         const link=(label,path)=>{const a=el('a',label);a.href='https://app.todoist.com/app/'+path;a.target='_blank';a.rel='noopener noreferrer';return a};
         function draw(){
           chooser.replaceChildren();
-          const visible=cards.filter(p=>(mode==='Archiviati'?p.archived:!p.archived)&&
+          const visible=cards.filter(p=>(mode==='Cockpit'||!p.pairedRemote)&&(mode==='Archiviati'?p.archived:!p.archived)&&
             (mode!=='Todoist'||p.remote)&&(mode!=='Cockpit'||!p.remote)&&(mode!=='Senza azione'||!p.plan.next)&&
             (!query.trim()||p.name.toLowerCase().includes(query.trim().toLowerCase())||matchesSearch([p.name,...p.plan.open.map(t=>t.title)].join(' '),query)));
           if(!visible.length)chooser.append(el('p','Nessun progetto per questo filtro.'));
@@ -384,7 +384,7 @@
             const badge=el('span',p.name.trim().slice(0,2).toUpperCase());badge.className='pr-badge';badge.setAttribute('aria-hidden','true');
             const title=el('span');title.className='pr-title';
             title.append(badge,el('strong',p.name),el('span','›'));
-            const meta=el('small',[p.source,p.archived?'Archiviato':p.status,open.length+(open.length===1?" aperta":" aperte")].filter(Boolean).join(' · '));
+            const meta=el('small',[p.pairedLocal?'Todoist + Cockpit':p.source,p.archived?'Archiviato':p.status,open.length+(open.length===1?" aperta":" aperte")].filter(Boolean).join(' · '));
             const action=el('span');action.className='pr-action';
             const due=next&&[next.due_date,next.deadline].filter(Boolean).sort()[0];
             action.append(el('small','NEXT ACTION'+(due?' · '+due.split('-').reverse().join('/') :'')),el('b',p.archived?'Progetto archiviato':next?.title||(open.length?'In attesa o bloccato':'Da definire')));
@@ -414,9 +414,19 @@
               const [projects,items,deps]=local.value;
               cards=[...cards.filter(p=>p.remote),...projects.map(p=>({...p,source:'Cockpit',tasks:items.filter(i=>i.project_id===p.id),links:deps.filter(i=>i.project_id===p.id)}))];
             }else notes.push('Cockpit non aggiornato');
-            for(const p of cards)p.plan=actionPlan(p.tasks,p.links);
+            for(const p of cards){p.plan=actionPlan(p.tasks,p.links);delete p.pairedLocal;delete p.pairedRemote}
+            const key=p=>p.name.normalize('NFKC').trim().toLowerCase();
+            const groups=new Map();
+            for(const p of cards.filter(p=>!p.archived)){
+              const group=groups.get(key(p))||[];group.push(p);groups.set(key(p),group);
+            }
+            for(const group of groups.values()){
+              if(group.length!==2)continue;
+              const a=group.find(p=>p.remote),b=group.find(p=>!p.remote);
+              if(a&&b){a.pairedLocal=b.id;b.pairedRemote=a.id}
+            }
             cards.sort((a,b)=>Number(!!b.plan.next)-Number(!!a.plan.next)||(a.plan.next?.due_date||'9999').localeCompare(b.plan.next?.due_date||'9999')||a.name.localeCompare(b.name,'it'));
-            info.textContent=[cards.filter(p=>!p.archived).length+' progetti',...notes,new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})].join(' · ');
+            info.textContent=[cards.filter(p=>!p.archived&&!p.pairedRemote).length+' progetti',...notes,new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})].join(' · ');
             if(!selectedProject)draw();
           }finally{loading=false}
         }
@@ -432,13 +442,18 @@
         tools.hidden=true;chooser.hidden=true;newBox.hidden=true;
         const back=el('button','← Tutti i progetti');back.onclick=()=>{selectedProject='';redraw()};projectPane.append(back);
         const select=el('select');select.setAttribute('aria-label','Cambia progetto');
-        for(const p of cards.filter(p=>!p.archived||p===project)){const option=el('option',p.name+' · '+p.source);option.value=p.id;select.append(option)}
+        for(const p of cards.filter(p=>p===project||(!p.archived&&!p.pairedRemote&&p.id!==project.pairedRemote))){const option=el('option',p.name+' · '+p.source);option.value=p.id;select.append(option)}
         select.value=project.id;select.onchange=()=>{selectedProject=select.value;redraw()};projectPane.append(select);
         const focus=el('div');focus.className='pr-focus';
-        focus.append(el('h3',project.name),el('small','NEXT ACTION'),el('strong',project.plan.next?.title||(project.plan.open.length?'In attesa o bloccato':'Da definire')));
+        focus.append(el('h3',project.name),el('small','NEXT ACTION · '+project.source),el('strong',project.plan.next?.title||(project.plan.open.length?'In attesa o bloccato':'Da definire')));
         const next=project.plan.next;
         if(next?.due_date)focus.append(el('span',next.due_date.split('-').reverse().join('/')));
         projectPane.append(focus);
+        const peer=project.pairedLocal||project.pairedRemote;
+        if(peer){
+          const switcher=el('button',project.remote?'Dettagli Cockpit · WBS, rischi e KPI':'Attività Todoist');
+          switcher.onclick=()=>{selectedProject=peer;redraw()};projectPane.append(switcher)
+        }
         if(project.remote){
           projectPane.append(link('Apri in Todoist ↗',project.url));
           const ready=new Set(project.plan.eligible);
