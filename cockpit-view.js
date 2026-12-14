@@ -478,6 +478,10 @@ function renderBrief(){
   left.append(el('strong',w.min+'° – '+w.max+'° · '+weatherLabel(w.code)));
   if(w.periods?.length)left.append(el('small','Pioggia max '+Math.max(...w.periods.map(p=>p.rain))+'%'));
  }else left.append(el('strong',live?'Meteo non disponibile':'Vedi i capi'));
+ if(r.outfitCreatedAt&&Number.isFinite(Date.parse(r.outfitCreatedAt))){
+ const stamp=new Date(r.outfitCreatedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'short'});
+ left.append(el('small','Outfit creato il '+stamp+(r.localLook?' · non salvato':'')));
+ }
  forecast.append(left);
  const outfit=arr(r.outfits)[0];
  if(outfit){

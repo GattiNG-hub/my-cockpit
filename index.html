@@ -12,18 +12,76 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON</button><input id="file" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="cockpit-zero.js?v=areas-2"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=areas-2"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="cockpit-zero.js?v=areas-2"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=look-1"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
 function navigate(group){
  if(group==='In attesa'&&session)void loadWaitingProjects(session);if(group==='My Projects Zero')zero.home();if(group==='TODAY'){report=reports.find(x=>x.date===romeDate())||demo;if(session)void loadWaitingProjects(session);}active=group;render();window.scrollTo(0,0);$('heading').focus({preventScroll:true});
 }
+function makeLook(w,events,createdAt){
+ const agenda=events.map(x=>[x.title,x.location].filter(Boolean).join(' ')).join(' ').toLowerCase();
+ const formal=/client|consiglio|conferenz|colloqu|presentaz|riunione|meeting|direzione|fornitor|contratto|\bcda\b|ufficio|cerimon/.test(agenda);
+ const outside=/sopralluogo|cantiere|trasferta|parco|passeggiata|camminata|trekking|stadio/.test(agenda);
+ const wet=w.periods.some(p=>p.rain>=40)||w.code>=51,wind=w.periods.some(p=>p.wind>=28);
+ const low=Math.min(...w.periods.map(p=>p.min)),hot=w.max>=26,cold=low<10;
+ const shell=wet||wind?'Parka':low<14?'Cappotto':'';
+ const top=formal?'Camicia bianca':hot||!events.length?'Polo panna':'Camicia azzurra';
+ const middle=formal&&!hot?'Blazer blu':low<17?(outside?'Mezza zip':'Maglia blu'):'';
+ const trousers=formal&&!wet?'Chino tortora':'Chino blu', shoes=wet||formal?'Scarpe marroni':'Sneaker bianche';
+ const gear=[shell,cold&&'Sciarpa',low<4&&'Berretto'];
+ const option=(title,items)=>({title,description:items.filter(Boolean).join(', ')});
+ const outfits=[option(formal?'Incontro di lavoro':outside?'In movimento':events.length?'In agenda':'Tempo libero',[...gear,top,middle,trousers,shoes]),
+ option('Alternativa',[...gear,formal?'Camicia azzurra':top==='Polo panna'?'Camicia bianca':'Polo panna',middle,wet?trousers:trousers==='Chino blu'?'Chino beige':'Chino blu',shoes])];
+ const extras=[wet&&'Ombrello',outside&&'Borraccia',hot&&'Occhiali da sole',cold&&'Guanti'].filter(Boolean);
+ return {outfits,outfitChecklist:extras.length?[{title:'Prima di uscire',description:extras.join(', ')}]:[],outfitCreatedAt:createdAt};
+}
+async function publishLook(current,day){
+ if(current!==session||romeDate()!==day||weatherError||weatherNow?.date!==day)return 'Outfit non rigenerato · meteo non disponibile';
+ const calendars=sourceGroups().slice(1).filter(g=>!g.error&&g.feed?.date===day&&g.expected.some(k=>statusFor(g,k,day)==='OK'));
+ if(!calendars.length)return 'Outfit non rigenerato · agenda non disponibile';
+ const events=partition(unifiedAgenda(day,calendars.map(g=>g.feed),null)).events;
+ const stamp=new Date().toISOString();
+ const created=makeLook(weatherNow,events,stamp);
+ const path='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(current.user.id)+'&report_date=eq.'+day;
+ try{
+ const rows=await api(path+'&select=payload');
+ if(!Array.isArray(rows)||current!==session||day!==romeDate())throw Error();
+ const prior=rows[0]?.payload;
+ if(rows.length&&(!prior||prior.date!==day))throw Error();
+ const payload={...prior,date:day,...created};
+ if(prior){
+ const guard=prior.outfitCreatedAt?'eq.'+encodeURIComponent(prior.outfitCreatedAt):'is.null';
+ await api(path+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload});
+ }else await api('/rest/v1/briefings','POST',{owner_id:current.user.id,report_date:day,payload});
+ if(session!==current)return '';
+ const saved=(await api(path+'&select=payload'))[0]?.payload;
+ if(saved?.outfitCreatedAt!==stamp||session!==current)throw Error();
+ reports=[saved,...reports.filter(x=>x.date!==day)];
+ if(report===demo||report.date===day)report=saved;
+ return 'Outfit rigenerato e salvato';
+ }catch{
+ if(session===current&&(report===demo||report.date===day))report={...(report===demo?{}:report),date:day,...created,localLook:true};
+ return 'Outfit solo su questo dispositivo · salvataggio non riuscito';
+ }
+}
+let loadedFor=null,lastLookAttempt=0;
+function morningLook(){
+ if(document.hidden||!session||session!==loadedFor||active!=='TODAY'||refreshBusy||busySources()||weatherBusy||weekStatus==='loading')return;
+ const day=romeDate(),today=reports.find(x=>x.date===day);
+ const time=new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
+ if(today?.outfitCreatedAt||time<'05:55'||Date.now()-lastLookAttempt<600000)return;
+ lastLookAttempt=Date.now();
+ report=today||demo;
+ void $('refreshToday').onclick();
+}
+setInterval(morningLook,60000);
+document.addEventListener('visibilitychange',morningLook);
 let refreshBusy=false,refreshNote='',refreshPartial=false;
 $('refreshToday').onclick=async()=>{
  const current=session;
  if(!current||refreshBusy||busySources()||weatherBusy||weekStatus==='loading')return;
- refreshBusy=true;refreshNote='';refreshPartial=false;
+ lastLookAttempt=Date.now();refreshBusy=true;refreshNote='';refreshPartial=false;
  const previous=report, feeds=[liveTasks,liveCalendar,liveGoogle,liveIcloud];
  try{
  socialCache.clear();render();
@@ -40,17 +98,16 @@ $('refreshToday').onclick=async()=>{
  if(Array.isArray(brief.value)&&brief.value.every(x=>x?.payload?.date)){
  reports=brief.value.map(x=>x.payload);
  const next=reports.find(x=>x.date===day)||demo;
- const same=previous!==demo&&previous.date===day&&JSON.stringify(previous.outfits)===JSON.stringify(next.outfits);
- if(same&&wardrobeState.has(previous))wardrobeState.set(next,wardrobeState.get(previous));
  if(report===previous)report=next;
- look=next===demo||!next.outfits?.length?'Outfit di oggi non disponibile':same?'Outfit invariato':'Nuovo outfit disponibile';
  }else issues.push('briefing');
  if(weekStatus!=='idle'&&weekStatus!=='loading'){
  await loadWeek();if(current!==session)return;
  if(weekStatus==='error'||weekLive?.complete===false)issues.push('settimana');
  }
- refreshPartial=issues.length>0;
- refreshNote='Controllo delle '+new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})+' · '+look+(refreshPartial?' · Dati incompleti o precedenti per '+issues.join(', '):'');
+ look=await publishLook(current,day);
+ if(current!==session)return;
+ refreshPartial=issues.length>0||look!=='Outfit rigenerato e salvato';
+ refreshNote='Controllo delle '+new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})+' · '+look+(issues.length?' · Dati incompleti o precedenti per '+issues.join(', '):'');
  }catch(e){if(current===session){refreshPartial=true;refreshNote='Aggiornamento incompleto. Riprova.'}}
  finally{if(current===session){refreshBusy=false;render()}}
 };
@@ -109,7 +166,7 @@ async function loadCloud(){
 }
 const panel=document.getElementById('accessPanel');panel.innerHTML='<h3>Accesso privato</h3><form id="cloudLogin"><input id="cloudEmail" type="email" autocomplete="username" placeholder="Email" required><input id="cloudPassword" type="password" autocomplete="current-password" placeholder="Password" required><button>Accedi</button><small>Su un dispositivo condiviso, usa Esci quando hai finito.</small></form><button id="cloudRefresh" hidden>Aggiorna dal cloud</button> <button id="cloudLogout" hidden>Esci</button><button id="healthTest" hidden>Verifica backend AI</button><p id="healthStatus" role="status"></p><p id="cloudStatus" role="status">Non autenticato · demo</p>';
 function cloudUI(){ $('healthTest').hidden=!session;$('healthStatus').textContent=''; $('cloudLogin').hidden=!authReady||!!session;$('cloudRefresh').hidden=!session;$('cloudLogout').hidden=!session;$('import').hidden=!session;$('clear').hidden=true;$('cloudStatus').textContent=!authReady?'Ripristino accesso…':session?'Sessione privata attiva':'Non autenticato · demo';}
-function clearCloudView(){refreshBusy=false;refreshNote='';
+function clearCloudView(){loadedFor=null;lastLookAttempt=0;refreshBusy=false;refreshNote='';
   zero.clear();resetWeek();waitingProjects=[];waitingAt=waitingIssue="";waitingVersion++;snapshotAt='';snapshotError='';liveIcloud=null;icloudError='';
   liveGoogle=null;googleError='';liveCalendar=null;calendarError='';
   liveTasks=null;taskError='';reports=[];report=demo;
@@ -123,7 +180,7 @@ function applyAuth(next){
   authReady=true;cloudUI();render();
   if(session){
     const current=session;
-    void loadCloud().catch(error=>{if(session===current)$('cloudStatus').textContent='Accesso attivo · '+error.message;});
+    void loadCloud().then(()=>{if(session===current){loadedFor=current;morningLook()}}).catch(error=>{if(session===current)$('cloudStatus').textContent='Accesso attivo · '+error.message;});
   }
 }
 $('cloudLogin').onsubmit=async e=>{
@@ -204,7 +261,7 @@ async function loadWeather(){
  });
  const [min,max,code]=['temperature_2m_min','temperature_2m_max','weather_code'].map(k=>d.daily[k]?.[0]);if(![min,max,code].every(finite))throw Error('Previsioni incomplete');
  weatherNow={date,min:Math.round(min),max:Math.round(max),code,periods,at:new Date().toLocaleString('it-IT',{timeZone:'Europe/Rome'})};
- }catch(e){weatherError='Meteo non aggiornato: '+e.message;}finally{weatherBusy=false;if(active!=='My Projects Zero')render();}
+ }catch(e){weatherError='Meteo non aggiornato: '+e.message;}finally{weatherBusy=false;queueMicrotask(morningLook);if(active!=='My Projects Zero')render();}
 }
 window.addEventListener('hashchange',()=>{if(zero.captureSiri()){active='My Projects Zero';render();}});
 loadWeather();
