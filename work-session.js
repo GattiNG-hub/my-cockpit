@@ -56,7 +56,10 @@ const WorkTogether=(()=>{
  if(!feed?.tasks||!feed.projects)return;
  const rows=CockpitZero.remoteCards(feed).map(p=>({...p,plan:CockpitZero.actionPlan(p.tasks)})).flatMap(p=>p.plan.eligible.map(t=>({p,t}))).filter(({t})=>!/^(installare|acquistare|ritirare|collaudare|partecipare|sessione |incontro )/i.test(label(t))).sort((a,b)=>(due(a.t)||'9999').localeCompare(due(b.t)||'9999'));
  if(!rows.length)return;
- const box=node('details','','bm-card bm-more');box.append(node('summary','Da fare insieme'));
+ const box=node('details','','bm-card bm-more');box.classList.add('work-tile');const head=node('summary'),copy=node('div','','work-copy');
+ const icon=node('span','','work-symbol');icon.setAttribute('aria-hidden','true');
+ copy.append(node('strong','Da fare insieme'),node('small',rows.length+' attività · 10 / 30 / 60 min'));
+ head.append(icon,copy);box.append(head);
  const filters=node('div','','work-head'),list=node('div');
  for(const n of [10,30,60,0]){
  const b=button(n?n+' min':'Tutte',()=>{for(const other of filters.children)other.setAttribute('aria-pressed',String(other===b));list.replaceChildren();
