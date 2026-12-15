@@ -64,7 +64,7 @@ async function cockpit_tasks(url:string,owner:string){
  return reply(200,{date:today,agenda,sources});
 
 }
-async function cockpit_calendar(url:string,owner:string){
+async function cockpit_calendar(url:string,owner:string,span=1){
  const reply=(status:number,body:object)=>({status,body});
 
 
@@ -87,15 +87,15 @@ async function cockpit_calendar(url:string,owner:string){
  const me=await graph("https://graph.microsoft.com/v1.0/me?$select=userPrincipalName");if(String(me.userPrincipalName).toLowerCase()!==env("MS_ALLOWED_EMAIL").trim().toLowerCase())throw Error("Account mismatch");
  if(t.refresh_token){const nonce=crypto.getRandomValues(new Uint8Array(12));const enc=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:aad},key,new TextEncoder().encode(t.refresh_token));const b64=(b:Uint8Array)=>btoa(String.fromCharCode(...b));const {error:e}=await admin.from("cockpit_oauth").update({refresh_token:"v1."+b64(nonce)+"."+b64(new Uint8Array(enc))}).eq("owner_id",owner).eq("provider","microsoft").eq("refresh_token",row.refresh_token);if(e)throw Error("Token update failed");}
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);const tomorrow=next.toISOString().slice(0,10);
+ const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+span);const tomorrow=next.toISOString().slice(0,10);
  const offset=(d:string)=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Rome",timeZoneName:"longOffset"}).formatToParts(new Date(d+"T00:00:00Z"));return parts.find(p=>p.type==="timeZoneName")!.value.replace("GMT","")};
  const u=new URL("https://graph.microsoft.com/v1.0/me/calendarView");u.search=new URLSearchParams({startDateTime:today+"T00:00:00"+offset(today),endDateTime:tomorrow+"T00:00:00"+offset(tomorrow),"$select":"id,subject,start,end,isAllDay,isCancelled,webLink,iCalUId","$top":"100"}).toString();
- let link=u.href,count=0;const agenda:object[]=[];do{const p=await graph(link);for(const x of p.value||[]){if(x.isCancelled)continue;const time=x.isAllDay?"":x.start?.dateTime?.slice(11,16)||"";agenda.push({title:x.subject||"Appuntamento",scope:"Consulenza",source:"Microsoft NG",time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:today,url:x.webLink,uid:x.iCalUId});}link=p["@odata.nextLink"]||"";if(link&&!link.startsWith("https://graph.microsoft.com/"))throw Error("Invalid pagination");count++;}while(link&&count<10);
+ let link=u.href,count=0;const agenda:object[]=[];do{const p=await graph(link);for(const x of p.value||[]){if(x.isCancelled)continue;const time=x.isAllDay?"":x.start?.dateTime?.slice(11,16)||"";agenda.push({title:x.subject||"Appuntamento",scope:"Consulenza",source:"Microsoft NG",time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:x.start?.dateTime?.slice(0,10)||today,endTime:x.isAllDay?"":x.end?.dateTime?.slice(11,16),busyState:x.showAs,url:x.webLink,uid:x.iCalUId});}link=p["@odata.nextLink"]||"";if(link&&!link.startsWith("https://graph.microsoft.com/"))throw Error("Invalid pagination");count++;}while(link&&count<10);
  return reply(200,{date:today,sources:{Microsoft:link?"partial":"ok"},agenda});
  }catch(e){console.warn("Calendar diagnostic:",e instanceof Error?e.message:"Unknown");return reply(200,{sources:{Microsoft:"unavailable"},agenda:[]});}
 
 }
-async function cockpit_google_calendar(url:string,owner:string){
+async function cockpit_google_calendar(url:string,owner:string,span=1){
  const reply=(status:number,body:object)=>({status,body});
 
 
@@ -108,7 +108,7 @@ async function cockpit_google_calendar(url:string,owner:string){
  const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
  const dec=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);const tomorrow=next.toISOString().slice(0,10);
+ const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+span);const tomorrow=next.toISOString().slice(0,10);
  const offset=(d:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Rome",timeZoneName:"longOffset"}).formatToParts(new Date(d+"T00:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
  const allowed=env("GOOGLE_ALLOWED_EMAILS").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  for(const email of allowed){
@@ -126,7 +126,7 @@ async function cockpit_google_calendar(url:string,owner:string){
  if(page)throw Error("calendar pagination");
  const rules=email==="gattinicola79@gmail.com"?[["NG","Consulenza"],["Gestione Ragazzi","Personale"],["Compleanni da ricordare","Personale"],["FamigliaGatti","Personale"]]:email==="nicola@famigliagatti.com"?[["@primary","Personale"],["Bar-Ga","Personale"]]:[];
  let partial=false;
- for(const [name,scope] of rules){const matches=list.filter(c=>name==="@primary"?c.primary===true:c.summary===name);if(matches.length!==1){partial=true;calendars.push({account:label,name,status:"missing_or_ambiguous"});continue;}const c=matches[0];calendars.push({account:label,name,status:"ok"});let p="",n=0;do{const u=new URL("https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(c.id)+"/events");u.search=new URLSearchParams({timeMin:today+"T00:00:00"+offset(today),timeMax:tomorrow+"T00:00:00"+offset(tomorrow),singleEvents:"true",timeZone:"Europe/Rome",maxResults:"250",...(p?{pageToken:p}:{})}).toString();const j=await get(u.href);for(const x of j.items||[]){if(x.status==="cancelled")continue;const time=x.start?.dateTime?new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(x.start.dateTime)):"";agenda.push({title:x.summary||"Appuntamento",scope,source:"Google "+name,time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:today,url:x.htmlLink,uid:x.iCalUID});}p=j.nextPageToken||"";n++;}while(p&&n<10);if(p)partial=true;}
+ for(const [name,scope] of rules){const matches=list.filter(c=>name==="@primary"?c.primary===true:c.summary===name);if(matches.length!==1){partial=true;calendars.push({account:label,name,status:"missing_or_ambiguous"});continue;}const c=matches[0];calendars.push({account:label,name,status:"ok"});let p="",n=0;do{const u=new URL("https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(c.id)+"/events");u.search=new URLSearchParams({timeMin:today+"T00:00:00"+offset(today),timeMax:tomorrow+"T00:00:00"+offset(tomorrow),singleEvents:"true",timeZone:"Europe/Rome",maxResults:"250",...(p?{pageToken:p}:{})}).toString();const j=await get(u.href);for(const x of j.items||[]){if(x.status==="cancelled")continue;const time=x.start?.dateTime?new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(x.start.dateTime)):"";agenda.push({title:x.summary||"Appuntamento",scope,source:"Google "+name,time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:x.start?.date||romeDay(new Date(x.start.dateTime)),endTime:x.end?.dateTime?romeClock(new Date(x.end.dateTime)):"",availability:x.transparency==="transparent"?"free":x.status,url:x.htmlLink,uid:x.iCalUID});}p=j.nextPageToken||"";n++;}while(p&&n<10);if(p)partial=true;}
  sources[label]=partial?"partial":"ok";
  }catch{sources[label]="unavailable";}
  }
@@ -134,7 +134,7 @@ async function cockpit_google_calendar(url:string,owner:string){
  }catch{return reply(503,{error:"Google configuration unavailable"});}
 
 }
-async function cockpit_icloud_calendar(url:string,owner:string){
+async function cockpit_icloud_calendar(url:string,owner:string,span=1){
  const reply=(status:number,body:object)=>({status,body});
 
 
@@ -181,7 +181,7 @@ async function cockpit_icloud_calendar(url:string,owner:string){
  stage="calendar_processing";
  const names=["Family","Babbo e Mamma","GATTI","Personale"];
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);const tomorrow=next.toISOString().slice(0,10);
+ const next=new Date(today+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+span);const tomorrow=next.toISOString().slice(0,10);
  const offset=(d:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Rome",timeZoneName:"longOffset"}).formatToParts(new Date(d+"T00:00:00Z")).find(p=>p.type==="timeZoneName")!.value.replace("GMT","");
  const start=new Date(today+"T00:00:00"+offset(today)),end=new Date(tomorrow+"T00:00:00"+offset(tomorrow));
  const agenda:object[]=[],calendars:object[]=[];let partial=false;
@@ -206,7 +206,7 @@ async function cockpit_icloud_calendar(url:string,owner:string){
  const allDay=s.isDate;
  if(allDay?(s.toString()>=tomorrow||finish.toString()<=today):(date>=end||last<start))return;
  const time=allDay?"":new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date);
- agenda.push({title:e.summary||"Appuntamento",scope:"Personale",source:"iCloud "+name,time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:today,uid:e.uid});
+ agenda.push({title:e.summary||"Appuntamento",scope:"Personale",source:"iCloud "+name,time,period:time?(time<"13:00"?"Mattina":"Pomeriggio"):"Senza orario",dueDate:allDay?s.toString().slice(0,10):romeDay(date),endTime:allDay?"":romeClock(last),uid:e.uid});
  };
  if(!event.isRecurring()){add(event,event.startDate,event.endDate);continue;}
  const iterator=event.iterator();let occurrence,n=0;
@@ -235,5 +235,18 @@ Deno.serve(async(req)=>{
  const results=await Promise.all(jobs.map(async([name,fn])=>{try{const r=await fn(url,owner);return [name,r?.status===200?r.body:{sources:{[name]:"unavailable"},agenda:[],date}];}catch{return [name,{sources:{[name]:"unavailable"},agenda:[],date}];}}));
  const payload=Object.fromEntries(results);
  const {error}=await admin.from("cockpit_agenda_snapshots").upsert({owner_id:owner,report_date:date,payload,updated_at:new Date().toISOString()},{onConflict:"owner_id,report_date"});
+ if(!error){
+ const scan=async()=>{
+ const horizon:Record<string,unknown>={date,days:124};
+ await Promise.all([["microsoft",cockpit_calendar],["google",cockpit_google_calendar],["icloud",cockpit_icloud_calendar]].map(async pair=>{
+ const name=String(pair[0]);const fn=pair[1] as typeof cockpit_calendar;
+ try { const response=await fn(url,owner,124);horizon[name]=response.status===200?response.body:null; }catch{horizon[name]=null;}
+ }));
+ const {error:err}=await admin.from("cockpit_horizon").upsert({owner_id:owner,payload:horizon,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(err)console.warn('Horizon storage unavailable');
+ };
+ EdgeRuntime.waitUntil(scan());
+ }
  return error?reply(500,{error:"storage"}):reply(200,{ok:true,date});
 });
+function romeDay(d:Date){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
+function romeClock(d:Date){return new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d)}

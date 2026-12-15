@@ -499,6 +499,17 @@ function renderBrief(){
   renderWeather(weather);
  }else msg(weather,'Meteo storico non disponibile.');
  collect(weather,renderWardrobe);
+ if(session&&live){
+ const future=r.tomorrowLook;
+ if(future?.date===addDays(day,1)&&future.weather){
+ const events=partition(scanEvents(future.date)).events,w=future.weather,h=w.hourly;
+ const suggestion=makeLook({max:w.daily.temperature_2m_max[0],code:w.daily.weather_code[0],periods:[{min:Math.min(...h.temperature_2m.slice(6)),wind:Math.max(...h.wind_speed_10m),rain:Math.max(...h.precipitation_probability)}]},events,future.outfitCreatedAt);
+ const preview=group(weather,'Domani · '+date(future.date),'bm-more');
+ msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
+ for(const item of suggestion.outfits)line(preview,item,'Domani');
+ }
+ dailyExtras(host,plan,group,line,r,day);
+ }
  const categories=[
  ['Firenze e Toscana',['local'],0],
  ['Italia e mondo',['politics','economy','chronicle','world','news'],1],
@@ -508,6 +519,7 @@ function renderBrief(){
  const labels=Object.fromEntries(editorialGroups.flatMap(([n,items])=>items.map(([k,l])=>[k,n==='Trend'?'Trend · '+l:l])));
  const news=div('bm-card bm-news');host.append(news);
  news.append(el('h3','Intorno a te'));
+ if(r.feedAt)news.append(el('small','Rassegna · '+new Date(r.feedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
  if(/parzial|incomplet/i.test(r.coverageNote||''))news.append(div('bm-note','Copertura parziale'));
  const groups=categories.map(([name,keys,id])=>{
   const items=[],notes=[],links=[];
@@ -603,9 +615,10 @@ function matchesWait(x){
 }
 async function loadWaitingProjects(current){
  const version=++waitingVersion;
- const [remote,local]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description&kind=eq.issue&archived=eq.false&limit=1000')]);
+ const [remote,local,horizon]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1')]);
  if(current!==session||version!==waitingVersion)return;
  const feed=remote.value,entries=[];
+ outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=local.value||[];
  function addEntry(x,source,url){
   const w=CockpitZero.waitInfo(x);if(!w)return;
   entries.push({kind:'waiting',title:x.title,scope:source,description:[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+w.date:'Ricontatto da fissare'].join(' · '),url,follow:w.date,who:w.contact,state:w.kind});
@@ -618,7 +631,7 @@ async function loadWaitingProjects(current){
  waitingProjects=entries.sort((a,b)=>(a.follow||'9999').localeCompare(b.follow||'9999'));
  waitingAt=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
  waitingIssue=(!feed?.tasks?'Todoist non disponibile. ':'')+(!Array.isArray(local.value)?'Cockpit non disponibile.':'');
- if(active==='TODAY'||active==='In attesa')render();
+ if(['TODAY','In attesa','Rischi'].includes(active))render();
 }
 function renderWaitingPanel(){
  if(!session){renderOperations('In attesa');return}
@@ -635,4 +648,73 @@ function renderWaitingPanel(){
  const how=el('details');how.append(el('summary','Come indicare una delega o un’attesa'),el('p','Usa una sezione o etichetta “In attesa” o “Delegata”. Nella descrizione aggiungi due righe, per esempio “Referente: Luca” e “Ricontatto: 2026-12-18”.'));host.append(how);
  const archive=el('details');archive.append(el('summary','Riepilogo del briefing'));host.append(archive);
  renderOperations('In attesa');if(host.nextElementSibling)archive.append(host.nextElementSibling);
+}
+let outlookScan=null,projectScan=null,scanLocal=[];
+function scanEvents(day){
+ const p=outlookScan?.payload;
+ if(p?.date!==romeDate())return [];
+ const all=['google','icloud','microsoft'].flatMap(k=>p[k]?.agenda||[]).filter(x=>x.dueDate===day&&x.scope!=='Vallina');
+ return [...new Map(all.map(x=>[[x.time,x.endTime,x.title?.trim().toLowerCase()].join('|'),x])).values()];
+}
+function cockpitAlerts(day){
+ const alerts=[],p=outlookScan?.payload;
+ const add=(date,title,reason,url,time='',urgent=false)=>{
+ const days=date?Math.round((Date.parse(date)-Date.parse(day))/86400000):999;
+ const rank=urgent||days<=1?0:days<=3?1:days<=7?2:3;
+ alerts.push({date,title,reason,url,time,rank});
+ };
+ if(p?.date===day)for(let i=0;i<Math.min(p.days,124);i++){
+ const date=addDays(day,i),data=partition(scanEvents(date));
+ const events=data.events.filter(x=>!(/treno/i.test(x.title)&&!(/aereo/i.test(x.title))));
+ for(const [a,b] of verifiedOverlaps(data.events)){
+ if([a,b].some(x=>/treno|frecciarossa/i.test(x.title))&&[a,b].some(x=>/call|teams|zoom/i.test(x.title)))continue;
+ add(date,a.title+' / '+b.title,'Sovrapposizione · '+a.time+'–'+a.endTime+' / '+b.time+'–'+b.endTime,a.url||b.url,a.time);
+ }
+ if(i<14)for(const e of [...events,...data.uncertain])if(availabilityOf(e)==='tentative'||/da confermare|provvisori|forse|maybe/i.test(e.title))add(date,e.title,'Conferma da verificare',e.url,e.time);
+ if(i<35)for(const e of data.uncertain.filter(x=>familyRole(x)==='training'))add(date,e.title,'Verifica accompagnamento e ritiro',e.url,e.time);
+ }
+ for(const x of waitingProjects)if(!x.follow||x.follow<=addDays(day,7))add(x.follow,x.title,x.follow?'Verifica risposta':'Ricontatto da fissare',x.url);
+ const tasks=projectScan?.tasks||[],map=new Map((projectScan?.projects||[]).map(x=>[x.id,x.name]));
+ const ids=new Set(tasks.map(x=>x.parent));
+ for(const x of [...tasks,...scanLocal]){
+ if(CockpitZero.waitInfo(x)||ids.has(x.id)||/^(done|completat|chius|fatt|cancel)/i.test(x.status||''))continue;
+ const date=[x.due_date,x.deadline].filter(Boolean).sort()[0]?.slice(0,10),blocked=/bloccat|blocked/i.test(x.status||'')||(x.labels||[]).some(l=>/bloccat|blocked/i.test(l));
+ if(!blocked&&date>addDays(day,7))continue;
+ add(date,x.title,[map.get(x.project_id)||'Cockpit',blocked?'Blocco da verificare':!date?'Data da definire':date<day?'Scaduta':date===day?'Scade oggi':'In scadenza'].join(' · '),x.project_id?'https://app.todoist.com/app/task/'+encodeURIComponent(x.id):'', '',blocked);
+ }
+ return alerts.sort((a,b)=>a.rank-b.rank||((a.date||'9999')+a.time).localeCompare((b.date||'9999')+b.time));
+}
+function dailyExtras(host,plan,group,line,r,day){
+ const alerts=cockpitAlerts(day),urgent=alerts.filter(x=>x.rank===0);
+ if(urgent.length)btn('Urgenti · '+urgent.length+' → Rischi',()=>navigate('Rischi'),plan).className='bm-link';
+ const morning=group(host,'15 min · Movimento e mindfulness','bm-card bm-more');
+ const n=Math.floor(Date.parse(day)/86400000);
+ const moves=['Marcia sul posto','Passi laterali','Mobilità delle spalle','Sollevamenti sui piedi','Piegamenti alla parete','Rotazioni dolci del busto','Mezzi squat'];
+ msg(morning,'3 min · Marcia lenta e mobilità delle spalle');
+ msg(morning,'10 min · Due giri da un minuto per movimento');
+ const list=el('ol');for(let i=0;i<5;i++)list.append(el('li',moves[(n+Math.floor(n/7)+i*3)%7]));morning.append(list);
+ msg(morning,'2 min · Rallenta e respira con calma');
+ msg(morning,'Apple Watch · Respirazione al mattino, riflessione alle 18, rilassamento prima di dormire.');
+}
+function riskHub(){
+ if(!session)return;
+ const day=romeDate(),r=reports.find(x=>x.date===day),p=outlookScan?.payload;
+ const box=contentCard('Prossimi quattro mesi'),alerts=cockpitAlerts(day);
+ btn('Aggiorna progetti',()=>loadWaitingProjects(session),box);
+ const sources=Object.assign({},p?.google?.sources,p?.microsoft?.sources,p?.icloud?.sources);
+ const complete=['Google 1','Google 2','Microsoft','iCloud'].every(k=>sources[k]==='ok');
+ msg(box,p?.date===day?(complete?'Calendari':'Calendari parziali')+' · '+p.days+' giorni · '+new Date(outlookScan.updated_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Scansione dei calendari di oggi non disponibile');
+ msg(box,waitingAt?'Progetti e attese · '+waitingAt:'Caricamento progetti…');if(waitingIssue)msg(box,waitingIssue);
+ const labels=['Critici e blocchi','Entro 3 giorni','Entro 7 giorni','Da pianificare'];
+ for(let i=0;i<4;i++){
+ const a=alerts.filter(x=>x.rank===i);if(!a.length)continue;
+ const d=el('details');d.className='row-details';d.open=!i;d.append(el('summary',labels[i]+' · '+a.length));box.append(d);
+ for(const x of a){const row=el('div');row.className='risk15';row.append(el('small',[x.date?.split('-').reverse().join('/'),x.reason].filter(Boolean).join(' · ')),el('strong',x.title));safeLink(row,x);d.append(row)}
+ }
+ if(!alerts.length&&waitingAt)msg(box,'Nessun avviso nei dati verificati.');
+ const nis=contentCard('NIS2 · Italia'),feed=r?.editorial?.nis2;
+ msg(nis,feed?'Ultima rassegna · '+new Date(r.feedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Rassegna di oggi non disponibile');
+ if(feed&&!feed.items?.length)msg(nis,'Nessun titolo NIS nel feed ACN esaminato.');
+ for(const x of feed?.items||[]){nis.append(el('strong',x.title));msg(nis,x.description);safeLink(nis,x)}
+ safeLink(nis,{url:'https://www.acn.gov.it/portale/nis/notizie-ed-eventi'});
 }
