@@ -219,6 +219,13 @@ async function loadCloud(){
   if(session!==current)return;
   reports=data.map(x=>x.payload);report=reports.find(x=>x.date===romeDate())||demo;
   await loadSnapshot();
+  if(session!==current)return;
+  const previousTasks=liveTasks;
+  await syncTasks();
+  if(session===current&&!liveTasks&&previousTasks?.date===romeDate()){
+   liveTasks=previousTasks;
+   taskError='Todoist non aggiornato. Dati salvati alle '+previousTasks.at;
+  }
   if(session===current){void loadWaitingProjects(current);if(active!=='My Projects Zero')render();$('cloudStatus').textContent='Sessione privata attiva · '+reports.length+' briefing nel cloud';}
 }
 const panel=document.getElementById('accessPanel');panel.innerHTML='<h3>Accesso privato</h3><form id="cloudLogin"><input id="cloudEmail" type="email" autocomplete="username" placeholder="Email" required><input id="cloudPassword" type="password" autocomplete="current-password" placeholder="Password" required><button>Accedi</button><small>Su un dispositivo condiviso, usa Esci quando hai finito.</small></form><button id="cloudRefresh" hidden>Aggiorna dal cloud</button> <button id="cloudLogout" hidden>Esci</button><button id="healthTest" hidden>Verifica backend AI</button><p id="healthStatus" role="status"></p><p id="cloudStatus" role="status">Non autenticato · demo</p>';
