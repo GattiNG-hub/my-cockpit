@@ -22,7 +22,7 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON</button><input id="file" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=1"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=wait1"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=1"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=daywait2"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -145,8 +145,44 @@ function render(){
  if(active==='In attesa')renderWaitingPanel();if(active==='Rischi')riskHub();
  if(active==='Impostazioni')renderDebug();
 }
-try{document.body.classList.toggle('dark',localStorage.getItem('cockpit-theme')==='dark'||(!localStorage.getItem('cockpit-theme')&&matchMedia('(prefers-color-scheme: dark)').matches))}catch{}
-$('theme').onclick=()=>{document.body.classList.toggle('dark');try{localStorage.setItem('cockpit-theme',document.body.classList.contains('dark')?'dark':'light')}catch{}};
+(()=>{
+ const button=document.getElementById('theme'),key='cockpit-theme-mode',modes={auto:'Automatico · 07–19',system:'Come il dispositivo',light:'Giorno',dark:'Notte'};
+ const system=matchMedia('(prefers-color-scheme: dark)');
+ const clock=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',hourCycle:'h23'});
+ let mode='auto';
+ function readMode(){try{const v=localStorage.getItem(key);mode=Object.hasOwn(modes,v)?v:'auto'}catch{}}
+ function apply(){
+  const hour=Number(clock.format(new Date()));
+  const dark=mode==='auto'?(hour<7||hour>=19):mode==='system'?system.matches:mode==='dark';
+  document.body.classList.toggle('dark',dark);
+  button.textContent=dark?'☾':'☀';
+  button.title='Tema · '+modes[mode]+' · '+(dark?'Notte':'Giorno');
+  button.setAttribute('aria-label','Cambia tema · '+button.title);
+  document.querySelector('meta[name="theme-color"]').content=dark?'#12241e':'#225444';
+ }
+ const panel=document.createElement('dialog');
+ panel.style.cssText='background:Canvas;color:CanvasText;border:1px solid #81978d;border-radius:20px;padding:20px;max-width:90vw;box-sizing:border-box';
+ panel.setAttribute('aria-label','Tema del Cockpit');
+ button.onclick=()=>{
+  panel.replaceChildren();
+  for(const [id,title] of Object.entries({...modes,close:'Chiudi'})){
+   const b=document.createElement('button');b.textContent=(mode===id?'✓ ':'')+title;
+   b.style.cssText='display:block;width:100%;min-height:44px;margin:6px 0;border-radius:12px;padding:8px 18px;font-size:16px';
+   b.onclick=()=>{if(id!=='close'){mode=id;try{localStorage.setItem(key,id)}catch{}apply()}panel.close()};
+   panel.append(b);
+  }
+  document.body.append(panel);panel.showModal();
+ };
+ readMode();apply();
+ function tick(){apply();setTimeout(tick,60000-Date.now()%60000+25)}
+ setTimeout(tick,60000-Date.now()%60000+25);
+ system.addEventListener('change',apply);
+ window.addEventListener('pageshow',apply);
+ window.addEventListener('focus',apply);
+ document.addEventListener('visibilitychange',apply);
+ window.addEventListener('storage',e=>{if(e.key===key){readMode();apply()}});
+})();
+
 $('settings').onclick=()=>navigate(active==='Impostazioni'?'TODAY':'Impostazioni');
 $('import').onclick=()=>$('file').click();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
