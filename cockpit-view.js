@@ -714,16 +714,36 @@ function waitButtons(box,t){
   });
  }
 }
+let waitShowAllDate='';
+function waitingSlice(items,day,showAll){
+ const today=items.filter(t=>t.follow===day);
+ const late=items.filter(t=>t.follow&&t.follow<day).length;
+ return {today,late,rows:today.length&&!showAll?today:items};
+}
 function renderWaitingPanel(){
  if(!session){renderOperations('In attesa');return}
  const host=contentCard('Attese e deleghe');host.classList.add('wait-live');
  btn('Aggiorna',()=>loadWaitingProjects(session),host);
  msg(host,waitingAt?'Verifica · '+waitingAt:'Caricamento…');if(waitingIssue)msg(host,waitingIssue);
  if(waitingAt&&!waitingIssue&&!waitingProjects.length)msg(host,'Nessuna attesa o delega esplicita nei progetti.');
- for(const t of waitingProjects){
+ const day=romeDate(),all=waitShowAllDate===day;
+ const {today,late,rows}=waitingSlice(waitingProjects,day,all);
+ if(waitingProjects.length){
+  const bar=el('div');bar.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0';
+  if(today.length&&today.length<waitingProjects.length){
+   for(const [name,value] of [['Oggi · '+today.length,false],['Tutte · '+waitingProjects.length,true]]){
+    const b=btn(name,()=>{waitShowAllDate=value?day:'';render()},bar);
+    b.setAttribute('aria-pressed',String(value===all));
+    b.style.cssText='min-height:44px;padding:8px 14px;border:1px solid #81978d;border-radius:14px;'+(value===all?'background:#145942;color:white':'background:transparent;color:inherit');
+   }
+  }else bar.append(el('strong',(today.length?'Oggi':'Tutte')+' · '+rows.length));
+  if(late)bar.append(el('small','Ricontatti arretrati · '+late));
+  host.append(bar);
+ }
+ for(const t of rows){
   const box=el('div');box.className='pr-objective';
   box.append(el('small',[t.state,t.scope].filter(Boolean).join(' · ')),el('h4',t.title),el('p',t.who||'Referente da indicare'));
-  const d=el('strong',t.follow?(t.follow<=romeDate()?'Da ricontattare · ':'Ricontatto · ')+t.follow.split('-').reverse().join('/'):'Ricontatto da fissare');
+  const d=el('strong',t.follow?(t.follow<day?'Ricontatto arretrato · ':t.follow===day?'Da ricontattare oggi · ':'Ricontatto · ')+t.follow.split('-').reverse().join('/'):'Ricontatto da fissare');
   box.append(d);if(t.taskId)waitButtons(box,t);if(t.url){const a=el('a','Apri in Todoist ↗');a.href=t.url;a.target='_blank';a.rel='noopener noreferrer';box.append(el('br'),a)}host.append(box);
  }
  const how=el('details');how.append(el('summary','Come indicare una delega o un’attesa'),el('p','Usa una sezione o etichetta “In attesa” o “Delegata”. Nella descrizione aggiungi due righe, per esempio “Referente: Luca” e “Ricontatto: 2026-12-18”.'));host.append(how);
