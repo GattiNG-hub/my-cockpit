@@ -527,7 +527,7 @@ function renderBrief(){
  for(const item of rotation.looks)line(preview,item,'Domani');editBase16(preview,rotation);
  }
  if(typeof WorkTogether!=='undefined')WorkTogether.today(host,projectScan);
- dailyExtras(host,plan,group,line,r,day);
+ dailyExtras(host,plan,group,line,r,day,todo);
  }
  const categories=[
  ['Firenze e Toscana',['local'],0],
@@ -709,7 +709,7 @@ function cockpitAlerts(day){
  }
  return alerts.sort((a,b)=>a.rank-b.rank||((a.date||'9999')+a.time).localeCompare((b.date||'9999')+b.time));
 }
-function dailyExtras(host,plan,group,line,r,day){
+function dailyExtras(host,plan,group,line,r,day,todo){
  const alerts=cockpitAlerts(day),urgent=alerts.filter(x=>x.rank===0);
  if(urgent.length)btn('Urgenti · '+urgent.length+' → Rischi',()=>navigate('Rischi'),plan).className='bm-link';
  const focus=group(plan,'Scadenze per fascia oraria','bm-more');
