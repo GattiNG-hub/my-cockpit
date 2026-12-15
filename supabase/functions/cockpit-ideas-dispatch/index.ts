@@ -31,6 +31,19 @@ Deno.serve(async (req) => {
     const id = typeof input?.id === "string" ? input.id : "";
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return reply(400, { error: "Invalid idea" });
 
+    const project_id=String(input?.project_id||''),date=String(input?.date||'');
+    if(!/^[a-zA-Z0-9_-]{5,64}$/.test(project_id)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return reply(400,{error:'Project and date required'});
+    const authHeader={Authorization:'Bearer '+todoist};
+    const res=await fetch('https://api.todoist.com/api/v1/projects/'+project_id,{headers:authHeader,signal:AbortSignal.timeout(12000)});
+    if(!res.ok)return reply(400,{error:'Project not available'});
+    const p=await res.json();
+    if(p.id!==project_id||p.inbox_project||p.is_inbox_project||p.is_archived||p.is_deleted||/^(inbox|vallina)$/i.test(p.name.trim()))return reply(400,{error:'Select an active project'});
+    if(input?.newTask===true){
+      const content=String(input.content||'').trim();if(!content||content.length>400)return reply(400,{error:'Invalid task'});
+      const add=await fetch('https://api.todoist.com/api/v1/tasks',{method:'POST',headers:{...authHeader,'Content-Type':'application/json','X-Request-Id':id},body:JSON.stringify({content,project_id,due_date:date}),signal:AbortSignal.timeout(15000)});
+      if(!add.ok)return reply(502,{error:'Creation failed'});
+      const saved=await add.json();return reply(200,{id:saved.id});
+    }
     const admin = createClient(url, service, options);
     const idea = () => admin.from("cockpit_ideas").select("body,intent,dispatch_started_at,todoist_id")
       .eq("owner_id", owner).eq("id", id).maybeSingle();
@@ -56,7 +69,7 @@ Deno.serve(async (req) => {
     const [firstLine] = row.body.trim().split(/\r?\n/, 1);
     const command = {
       type: "item_add", uuid: id, temp_id: id,
-      args: { content: Array.from(firstLine).slice(0, 400).join(""), description: row.body },
+      args: { content: Array.from(firstLine).slice(0, 400).join(""), description: row.body, project_id, due:{date} },
     };
     const response = await fetch("https://api.todoist.com/api/v1/sync", {
       method: "POST",

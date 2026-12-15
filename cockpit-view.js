@@ -430,7 +430,7 @@ function renderBrief(){
  const data=partition(session?(live?unifiedAgenda().concat(waitingProjects):arr(r.agenda)):[]);
  const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
  const calls=live?waitingProjects.filter(t=>t.follow&&t.follow<=day).map(t=>({title:'Verifica risposta · '+(t.who||'Referente')+' · '+t.title,kind:'task',dueDate:t.follow,url:t.url,period:t.follow<day?'Arretrati':'Oggi'})):[];
- const todo=[...calls,...data.tasks.filter(x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x)))].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
+ const todo=[...calls,...data.tasks.filter(x=>!/^\s*\*\s/.test(x.title)&&(!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x))))].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
  const runnable=x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x));const pri=arr(r.priorities).filter(runnable),dec=arr(r.decisions).filter(runnable);
  const hero=div('bm-hero'),intro=div('bm-intro');
  const first=next||data.events.find(x=>!x.time)||todo[0]||pri[0];
@@ -513,6 +513,7 @@ function renderBrief(){
  msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
  for(const item of rotation.looks)line(preview,item,'Domani');editBase16(preview,rotation);
  }
+ if(typeof WorkTogether!=='undefined')WorkTogether.today(host,projectScan);
  dailyExtras(host,plan,group,line,r,day);
  }
  const categories=[
@@ -623,11 +624,11 @@ function matchesWait(x){
 }
 async function loadWaitingProjects(current){
  const version=++waitingVersion;
- const [remote,local,horizon,worn,bases]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1'),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=30'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
+ const [remote,local,horizon,worn,bases]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date,source&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1'),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=30'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
  if(current!==session||version!==waitingVersion)return;
  const feed=remote.value,entries=[];
  clothes16=worn.value||[];bases16=bases.value||[];closetError=!worn.value||!bases.value;
- outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=local.value||[];
+ outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=(local.value||[]).filter(x=>!/^NG-/.test(x.source?.id||""));
  function addEntry(x,source,url){
   const w=CockpitZero.waitInfo(x);if(!w)return;
   entries.push({kind:'waiting',title:x.title,scope:source,description:[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+w.date:'Ricontatto da fissare'].join(' · '),url,follow:w.date,who:w.contact,state:w.kind});
@@ -636,7 +637,7 @@ async function loadWaitingProjects(current){
   const names=new Map(feed.projects.map(p=>[p.id,p.name]));
   for(const t of feed.tasks)addEntry(t,names.get(t.project_id),'https://app.todoist.com/app/task/'+encodeURIComponent(t.id));
  }
- if(Array.isArray(local.value))for(const x of local.value)if(!/^(done|completat|chius|fatt|cancel)/i.test(x.status)&&!entries.some(t=>t.title===x.title))addEntry(x,'Cockpit','');
+ if(Array.isArray(local.value))for(const x of scanLocal)if(!/^(done|completat|chius|fatt|cancel)/i.test(x.status)&&!entries.some(t=>t.title===x.title))addEntry(x,'Cockpit','');
  waitingProjects=entries.sort((a,b)=>(a.follow||'9999').localeCompare(b.follow||'9999'));
  waitingAt=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
  waitingIssue=(!feed?.tasks?'Todoist non disponibile. ':'')+(!Array.isArray(local.value)?'Cockpit non disponibile.':'');
@@ -687,6 +688,7 @@ function cockpitAlerts(day){
  const tasks=projectScan?.tasks||[],map=new Map((projectScan?.projects||[]).map(x=>[x.id,x.name]));
  const ids=new Set(tasks.map(x=>x.parent));
  for(const x of [...tasks,...scanLocal]){
+ if(/^\s*\*\s/.test(x.title))continue;
  if(CockpitZero.waitInfo(x)||ids.has(x.id)||/^(done|completat|chius|fatt|cancel)/i.test(x.status||''))continue;
  const date=[x.due_date,x.deadline].filter(Boolean).sort()[0]?.slice(0,10),blocked=/bloccat|blocked/i.test(x.status||'')||(x.labels||[]).some(l=>/bloccat|blocked/i.test(l));
  if(!blocked&&date>addDays(day,7))continue;
@@ -698,7 +700,7 @@ function dailyExtras(host,plan,group,line,r,day){
  const alerts=cockpitAlerts(day),urgent=alerts.filter(x=>x.rank===0);
  if(urgent.length)btn('Urgenti · '+urgent.length+' → Rischi',()=>navigate('Rischi'),plan).className='bm-link';
  const focus=group(plan,'Scadenze per fascia oraria','bm-more');
- const due=unifiedAgenda().filter(x=>itemType(x)==='task'&&!matchesWait(x)&&!CockpitZero.waitInfo(x));
+ const due=unifiedAgenda().filter(x=>itemType(x)==='task'&&!/^\s*\*\s/.test(x.title)&&!matchesWait(x)&&!CockpitZero.waitInfo(x));
  for(const [name,match] of [['Arretrati',0],['Mattina',1],['Pomeriggio',2],['Senza orario',3]]){
  const selected=due.filter(x=>(x.dueDate<day||x.period==='Arretrati'?0:x.time?x.time<'13:00'?1:2:x.period==='Mattina'?1:x.period==='Pomeriggio'?2:3)===match);
  if(selected.length){focus.append(el('h4',name+' · '+selected.length));agendaRows(focus,selected,'','task')}

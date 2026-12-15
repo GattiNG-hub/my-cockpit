@@ -1,7 +1,7 @@
 (() => {
   const intentions = {
     idea: "Idea",
-    action: "Azione Todoist",
+    action: "Bozza da inviare a Todoist",
     decision: "Decisione",
     reference: "Riferimento",
     project: "Proposta di progetto",
@@ -253,6 +253,9 @@
           const b=el('button',text);b.onclick=fn;if(text!=='Aggiorna')b.setAttribute('aria-pressed',String(on));tabs.append(b);
         }
         if (ideas) {
+          const destinations=await api('/functions/v1/cockpit-projects-read','POST',{}).then(x=>x.projects).catch(()=>[]);
+          if(!alive())return;
+          WorkTogether.addForm(details(section,'Nuova attività Todoist'),destinations,'',()=>{if(alive())redraw()});
           let proposals = [];
           const capture = formFor(section, "Salva idea", async data => {
             const body = String(data.get("body")).trim();
@@ -369,12 +372,7 @@
               link.rel = "noopener noreferrer";
               item.append(link);
             } else if (row.intent === "action") {
-              const action = formFor(item, row.dispatch_started_at ? "Riprova l’invio" : "Invia a Todoist", async () => {
-                if (!alive()) return;
-                await api("/functions/v1/cockpit-ideas-dispatch", "POST", { id: row.id });
-                if (alive()) redraw();
-              });
-              action.finish();
+              WorkTogether.addForm(item,destinations,'',()=>{if(alive())redraw()},row);
             }
           }
           const filterIdeas = () => {
@@ -414,7 +412,7 @@
         const chooser=el('div');chooser.className='pr-grid';
         const projectPane=el('div');projectPane.className='pr-pane';
         section.append(tools,info,chooser,projectPane);
-        let cards=[],loading=false;
+        let cards=[],loading=false,workProjects=[];
         const link=(label,path)=>{const a=el('a',label);a.href='https://app.todoist.com/app/'+path;a.target='_blank';a.rel='noopener noreferrer';return a};
         const icons=["M2 11L12 3L22 11M5 9V21H19V9M10 21V14H14V21","M2 7H22V20H2ZM8 7V4H16V7M2 12H22M12 11V14","M6 4A4 4 0 1 0 6.1 4M16 6A3 3 0 1 0 16.1 6M1 21Q6 9 13 21M13 16Q19 13 22 21","M12 21L3 12C-2 4 7 0 12 7C17 0 26 4 21 12Z","M2 12L22 3L16 21L11 14ZM11 14L22 3","M3 4H21V17H3ZM7 21H17M12 17V21M7 9L10 12L16 7","M2 8L12 3L22 8ZM5 11V18M12 11V18M19 11V18M2 21H22"];
         function badgeFor(area){
@@ -479,7 +477,7 @@
             if(!alive())return;
             const notes=[];
             if(remote.status==='fulfilled'&&Array.isArray(remote.value?.projects)&&Array.isArray(remote.value?.tasks)){
-              cards=[...remoteCards(remote.value),...cards.filter(p=>!p.remote)];
+              workProjects=remote.value.projects;cards=[...remoteCards(remote.value),...cards.filter(p=>!p.remote)];
             }else notes.push('Todoist non aggiornato');
             if(local.status==='fulfilled'){
               const [projects,items,deps]=local.value;
@@ -520,6 +518,9 @@
         const next=project.plan.next;
         if(dueOf(next))focus.append(el('span',stamp(dueOf(next))));
         projectPane.append(focus);
+        const operational=cards.find(p=>p.id===project.pairedRemote)||project;
+        projectPane.append(WorkTogether.launch(operational));
+        if(workProjects.length)WorkTogether.addForm(details(projectPane,'Nuova attività Todoist'),workProjects,operational.id.startsWith('td:')?operational.id.slice(3):operational.tasks[0]?.project_id||'',()=>{if(alive())redraw()});
                 const stats=el('div');stats.className='pr-metrics';
         const dated=project.plan.eligible.filter(t=>dueOf(t));
         for(const [name,value] of [['Con data',dated.length],['In ritardo',dated.filter(t=>dueOf(t)<dayKey()).length],['In attesa',project.plan.waiting.length]]){
@@ -550,7 +551,7 @@
             if(!bucket){bucket=el('div');bucket.append(el('h3','Poi'));projectPane.append(bucket)}
             if(!ready.has(task)&&bucket.tagName!=='DETAILS')bucket=details(projectPane,'Altre voci e struttura');
             const a=link(task.title,'task/'+encodeURIComponent(task.id));a.className='pr-task';
-            const note=[task.section,stamp(dueOf(task)),...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));bucket.append(a)
+            const note=[task.section,stamp(dueOf(task)),...task.labels].filter(Boolean).join(' · ');if(note)a.append(el('small',note));bucket.append(a);if(project.plan.eligible.includes(task))bucket.append(WorkTogether.launch(project,task))
           }
           return;
         }
@@ -612,7 +613,7 @@
           }
           edit.finish();
         };
-        for (const kind of editableKinds) itemForm(details(projectPane, `Nuovo elemento: ${types[kind]}`), kind);
+        for (const kind of editableKinds.filter(k=>k!=="issue")) itemForm(details(projectPane, `Nuovo elemento: ${types[kind]}`), kind);
         const wbs = details(projectPane, "Struttura WBS");
         const hierarchy = items.filter(row => row.wbs_code && !row.archived)
           .sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, "it", { numeric: true }));
@@ -678,5 +679,5 @@
     return { render, clear, captureSiri, hasDraft, home };
   }
 
-  globalThis.CockpitZero = { start,waitInfo };
+  globalThis.CockpitZero = { start,waitInfo,remoteCards,actionPlan };
 })();
