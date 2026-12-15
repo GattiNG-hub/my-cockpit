@@ -487,7 +487,9 @@ function renderBrief(){
  left.append(el('small','Outfit creato il '+stamp+(r.localLook?' · non salvato':'')));
  }
  const weatherIcon=div('weather-symbol');weatherIcon.setAttribute('aria-hidden','true');
- weatherIcon.textContent=!w?'◌':w.code<2?'☀':w.code<4?'⛅':w.code<=48?'🌫️':w.code>=95?'⛈️':w.code>=71&&w.code<=77?'❄️':'🌧️';
+ const sky={"sun":"M16 3v3m0 20v3M3 16h3m20 0h3M7 7l2 2m14 14 2 2M7 25l2-2M23 9l2-2M23 16a7 7 0 1 1-14 0 7 7 0 1 1 14 0","cloud":"M8 21a5 5 0 1 1 1-10 8 8 0 0 1 15 1 4.5 4.5 0 1 1 0 9Z","fog":"M5 15a5 5 0 0 1 5-6 7 7 0 0 1 13 1 5 5 0 0 1 5 5M3 19h19m-14 4h21M4 27h15","rain":"M9 24l-2 4m10-4-2 4m10-4-2 4","storm":"M17 17l-5 7h7l-4 6","snow":"M16 3v26M5 9l22 14M5 23 27 9M12 6l4 4 4-4M12 26l4-4 4 4M6 14l5-1-1-5M22 24l-1-5 5-1M6 18l5 1-1 5M22 8l-1 5 5 1","none":"M11 11a5 5 0 1 1 7 5q-2 1-2 5M16 26v1"};
+ const path=!w?sky.none:w.code<2?sky.sun:w.code<4?sky.cloud:w.code<=48?sky.fog:w.code>=95?sky.cloud+sky.storm:w.code>=71&&w.code<=77?sky.snow:sky.cloud+sky.rain;
+ weatherIcon.style.setProperty('--sky','url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="'+path+'" stroke="#175470" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>')+'")');
  forecast.append(weatherIcon,left);
  const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
  if(outfit){
