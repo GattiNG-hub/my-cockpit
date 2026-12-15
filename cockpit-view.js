@@ -505,6 +505,10 @@ function renderBrief(){
  const events=partition(scanEvents(future.date)).events,w=future.weather,h=w.hourly;
  const suggestion=makeLook({max:w.daily.temperature_2m_max[0],code:w.daily.weather_code[0],periods:[{min:Math.min(...h.temperature_2m.slice(6)),wind:Math.max(...h.wind_speed_10m),rain:Math.max(...h.precipitation_probability)}]},events,future.outfitCreatedAt);
  const preview=group(weather,'Domani · '+date(future.date),'bm-more');
+ const seq=Math.floor((Date.parse(future.date)-Date.parse('2026-10-26'))/604800000)%3;
+ const dow=new Date(future.date+'T12:00Z').getUTCDay();
+ const base=seq===2?['','Velluto beige, girocollo navy, T-shirt bianca, Chelsea marroni','Chino blu, polo cammello, blazer grigio chiaro, mocassini marroni','Velluto marrone, Oxford azzurra, blazer navy, stringate marroni','Chino beige, polo nera, blazer antracite, mocassini neri','Jeans blu, camicia denim azzurra, sneaker bianche'][dow]:seq===1?({3:'Chino antracite, girocollo navy, T-shirt bianca, trench beige, Chelsea marroni',4:'Chino navy, polo cammello, blazer navy facoltativo, trench beige, mocassini'}[dow]):null;
+ if(base)msg(preview,'Base settimana '+['A','B','C'][seq]+' · '+base);
  msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
  for(const item of suggestion.outfits)line(preview,item,'Domani');
  }
@@ -660,8 +664,9 @@ function cockpitAlerts(day){
  const alerts=[],p=outlookScan?.payload;
  const add=(date,title,reason,url,time='',urgent=false)=>{
  const days=date?Math.round((Date.parse(date)-Date.parse(day))/86400000):999;
- const rank=urgent||days<=1?0:days<=3?1:days<=7?2:3;
- alerts.push({date,title,reason,url,time,rank});
+ const calendar=/^(Sovrapposizione|Conferma da verificare|Verifica accompagnamento)/.test(reason);
+ const rank=urgent||calendar&&days<=1&&(!time||days<=0||time<=currentTime())?0:days<0?4:days===0?5:days<=3?1:days<=7?2:3;
+ alerts.push({date,title,reason,url,time,rank,calendar});
  };
  if(p?.date===day)for(let i=0;i<Math.min(p.days,124);i++){
  const date=addDays(day,i),data=partition(scanEvents(date));
@@ -671,7 +676,7 @@ function cockpitAlerts(day){
  add(date,a.title+' / '+b.title,'Sovrapposizione · '+a.time+'–'+a.endTime+' / '+b.time+'–'+b.endTime,a.url||b.url,a.time);
  }
  if(i<14)for(const e of [...events,...data.uncertain])if(availabilityOf(e)==='tentative'||/da confermare|provvisori|forse|maybe/i.test(e.title))add(date,e.title,'Conferma da verificare',e.url,e.time);
- if(i<35)for(const e of data.uncertain.filter(x=>familyRole(x)==='training'))add(date,e.title,'Verifica accompagnamento e ritiro',e.url,e.time);
+ if(i<35&&data.custody.some(x=>/casa babbo/i.test(x.title)))for(const e of data.uncertain.filter(x=>familyRole(x)==='training'))add(date,e.title,'Verifica accompagnamento e ritiro',e.url,e.time);
  }
  for(const x of waitingProjects)if(!x.follow||x.follow<=addDays(day,7))add(x.follow,x.title,x.follow?'Verifica risposta':'Ricontatto da fissare',x.url);
  const tasks=projectScan?.tasks||[],map=new Map((projectScan?.projects||[]).map(x=>[x.id,x.name]));
@@ -687,6 +692,13 @@ function cockpitAlerts(day){
 function dailyExtras(host,plan,group,line,r,day){
  const alerts=cockpitAlerts(day),urgent=alerts.filter(x=>x.rank===0);
  if(urgent.length)btn('Urgenti · '+urgent.length+' → Rischi',()=>navigate('Rischi'),plan).className='bm-link';
+ const focus=group(plan,'Scadenze per fascia oraria','bm-more');
+ const due=unifiedAgenda().filter(x=>itemType(x)==='task'&&!matchesWait(x)&&!CockpitZero.waitInfo(x));
+ for(const [name,match] of [['Arretrati',0],['Mattina',1],['Pomeriggio',2],['Senza orario',3]]){
+ const selected=due.filter(x=>(x.dueDate<day||x.period==='Arretrati'?0:x.time?x.time<'13:00'?1:2:x.period==='Mattina'?1:x.period==='Pomeriggio'?2:3)===match);
+ if(selected.length){focus.append(el('h4',name+' · '+selected.length));agendaRows(focus,selected,'','task')}
+ }
+ if(!due.length)msg(focus,'Nessuna scadenza nelle fonti disponibili.');
  const morning=group(host,'15 min · Movimento e mindfulness','bm-card bm-more');
  const n=Math.floor(Date.parse(day)/86400000);
  const moves=['Marcia sul posto','Passi laterali','Mobilità delle spalle','Sollevamenti sui piedi','Piegamenti alla parete','Rotazioni dolci del busto','Mezzi squat'];
@@ -705,8 +717,15 @@ function riskHub(){
  const complete=['Google 1','Google 2','Microsoft','iCloud'].every(k=>sources[k]==='ok');
  msg(box,p?.date===day?(complete?'Calendari':'Calendari parziali')+' · '+p.days+' giorni · '+new Date(outlookScan.updated_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Scansione dei calendari di oggi non disponibile');
  msg(box,waitingAt?'Progetti e attese · '+waitingAt:'Caricamento progetti…');if(waitingIssue)msg(box,waitingIssue);
- const labels=['Critici e blocchi','Entro 3 giorni','Entro 7 giorni','Da pianificare'];
- for(let i=0;i<4;i++){
+ const labels=['Critici e blocchi','Entro 3 giorni','Entro 7 giorni','Da pianificare','Arretrati','Oggi'];
+ const week=el('details');week.className='row-details';week.append(el('summary','Settimana · prossimi 7 giorni'));box.append(week);
+ for(let j=0;j<7;j++){
+ const when=addDays(day,j),list=alerts.filter(x=>x.date===when);
+ const events=partition(scanEvents(when)).events;
+ const row=el('div');row.className='risk15';row.append(el('strong',dateAt(when,{weekday:'long',day:'numeric',month:'short'})),el('small',(complete&&p?.date===day?events.length+' impegni':'Copertura da verificare')+' · '+list.filter(x=>x.calendar).length+' avvisi agenda · '+list.filter(x=>!x.calendar).length+' attività e ricontatti'));
+ week.append(row);
+ }
+ for(let i of [0,5,4,1,2,3]){
  const a=alerts.filter(x=>x.rank===i);if(!a.length)continue;
  const d=el('details');d.className='row-details';d.open=!i;d.append(el('summary',labels[i]+' · '+a.length));box.append(d);
  for(const x of a){const row=el('div');row.className='risk15';row.append(el('small',[x.date?.split('-').reverse().join('/'),x.reason].filter(Boolean).join(' · ')),el('strong',x.title));safeLink(row,x);d.append(row)}
