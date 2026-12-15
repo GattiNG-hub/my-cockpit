@@ -644,7 +644,7 @@ async function loadWaitingProjects(current){
  outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=(local.value||[]).filter(x=>!/^NG-/.test(x.source?.id||""));
  function addEntry(x,source,url){
   const w=CockpitZero.waitInfo(x);if(!w)return;
-  entries.push({kind:'waiting',title:x.title,scope:source,description:[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+w.date:'Ricontatto da fissare'].join(' · '),url,follow:w.date,who:w.contact,state:w.kind});
+  entries.push({taskId:url?x.id:null,kind:'waiting',title:x.title,scope:source,description:[w.kind,w.contact||'Referente da indicare',w.date?'Ricontatto '+w.date:'Ricontatto da fissare'].join(' · '),url,follow:w.date,who:w.contact,state:w.kind});
  }
  if(feed?.tasks){
   const names=new Map(feed.projects.map(p=>[p.id,p.name]));
@@ -656,6 +656,64 @@ async function loadWaitingProjects(current){
  waitingIssue=(!feed?.tasks?'Todoist non disponibile. ':'')+(!Array.isArray(local.value)?'Cockpit non disponibile.':'');
  if(['TODAY','In attesa','Rischi'].includes(active))render();
 }
+let waitingBusy=false;
+function waitButtons(box,t){
+ const row=el('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:12px 0';
+ const button=(host,label,fn)=>{const b=el('button',label);b.type='button';b.style.cssText='min-height:44px;padding:8px 12px;border:1px solid #81978d;border-radius:12px;font-size:15px;cursor:pointer';b.onclick=fn;host.append(b);return b};
+ const labels={received:'Risposta ricevuta',later:'Posticipa ricontatto',complete:'Completa attività'};
+ for(const [action,label] of Object.entries(labels))button(row,label,()=>open(action,label));
+ box.append(row);
+ async function open(action,label){
+  if(waitingBusy||!session)return;
+  const current=session,id=t.taskId,path='/functions/v1/cockpit-wait-action';
+  const modal=el('dialog');modal.style.cssText='background:Canvas;color:CanvasText;border:1px solid #81978d;border-radius:20px;max-width:min(420px,90vw);box-sizing:border-box;padding:20px;overflow-wrap:anywhere';
+  modal.setAttribute('aria-label',label);
+  const info=el('p','Verifica su Todoist…'),fields=el('div'),buttons=el('div');buttons.style.cssText=row.style.cssText;
+  info.setAttribute('role','status');
+  modal.append(el('h3',label),el('strong',t.title),info,fields,buttons);
+  const cancel=button(buttons,'Annulla',()=>modal.close());
+  modal.onclose=()=>modal.remove();modal.oncancel=e=>{if(waitingBusy)e.preventDefault()};
+  document.body.append(modal);modal.showModal();
+  let pre;
+  try{pre=await api(path,'POST',{action:'inspect',id})}catch{info.textContent='Verifica non riuscita. Riprova o apri Todoist.';return}
+  if(!modal.open||session!==current)return;
+  if(!pre?.ok||pre.title!==t.title){info.textContent=pre?.reason||'Attività cambiata. Aggiorna la vista.';return}
+  let input;
+  if(action==='later'){
+   info.textContent='Cambia solo la data di ricontatto. La scadenza resta invariata.';
+   input=el('input');input.type='date';
+   const start=t.follow>pre.today?t.follow:pre.today;
+   input.min=new Date(Date.parse(start)+86400000).toISOString().slice(0,10);input.value=input.min;
+   fields.append(el('p','Nuovo ricontatto'));input.setAttribute('aria-label','Nuovo ricontatto');
+  }else if(action==='received'){
+   info.textContent='Registra la risposta e rimuove l’attesa. L’attività resta aperta con la stessa scadenza.';
+   if(pre.move){
+    if(!pre.sections.length){info.textContent='Sposta prima questa voce in una sezione attiva del progetto su Todoist.';return}
+    input=el('select');input.setAttribute('aria-label','Sezione di destinazione');input.add(new Option('Scegli la sezione',''));
+    for(const s of pre.sections)input.add(new Option(s.name,s.id));
+    fields.append(el('p','Sposta nello stesso progetto'));
+   }
+  }else info.textContent=pre.recurring?'Completa questa occorrenza su Todoist. La ricorrenza prosegue.':'Completa l’intera attività su Todoist e la rimuove dalle attese.';
+  if(input){input.required=true;input.style.cssText='width:100%;min-height:44px;font-size:16px;box-sizing:border-box';fields.append(input)}
+  const send=button(buttons,action==='complete'?'Conferma completamento':'Conferma',async()=>{
+   if(waitingBusy||session!==current||(input&&!input.reportValidity()))return;
+   waitingBusy=true;send.disabled=cancel.disabled=true;
+   const body={action,id,version:pre.version};
+   if(input){body[action==='later'?'date':'target']=input.value;input.disabled=true}
+   info.textContent='Aggiornamento in corso…';
+   try{
+    const res=await api(path,'POST',body);
+    if(session!==current){modal.close();return}
+    if(!res?.ok){info.textContent=res?.reason||'Verifica la voce in Todoist.';return}
+    await Promise.allSettled([loadWaitingProjects(current),syncTasks()]);
+    const remaining=waitingProjects.find(x=>x.taskId===id);
+    const verified=action==='later'?remaining?.follow===body.date:!remaining;
+    info.textContent=waitingIssue||!verified?'Salvato su Todoist. Aggiorna la vista per verificare lo stato.':action==='later'?'Ricontatto aggiornato al '+body.date.split('-').reverse().join('/')+'.':action==='received'?'Risposta registrata. Attività ancora aperta.':'Attività completata su Todoist.';
+   }catch{info.textContent='Esito non verificato. Controlla Todoist prima di riprovare.'}
+   finally{waitingBusy=false;send.remove();fields.remove();cancel.disabled=false;cancel.textContent='Chiudi';cancel.focus()}
+  });
+ }
+}
 function renderWaitingPanel(){
  if(!session){renderOperations('In attesa');return}
  const host=contentCard('Attese e deleghe');host.classList.add('wait-live');
@@ -666,7 +724,7 @@ function renderWaitingPanel(){
   const box=el('div');box.className='pr-objective';
   box.append(el('small',[t.state,t.scope].filter(Boolean).join(' · ')),el('h4',t.title),el('p',t.who||'Referente da indicare'));
   const d=el('strong',t.follow?(t.follow<=romeDate()?'Da ricontattare · ':'Ricontatto · ')+t.follow.split('-').reverse().join('/'):'Ricontatto da fissare');
-  box.append(d);if(t.url){const a=el('a','Apri in Todoist ↗');a.href=t.url;a.target='_blank';a.rel='noopener noreferrer';box.append(el('br'),a)}host.append(box);
+  box.append(d);if(t.taskId)waitButtons(box,t);if(t.url){const a=el('a','Apri in Todoist ↗');a.href=t.url;a.target='_blank';a.rel='noopener noreferrer';box.append(el('br'),a)}host.append(box);
  }
  const how=el('details');how.append(el('summary','Come indicare una delega o un’attesa'),el('p','Usa una sezione o etichetta “In attesa” o “Delegata”. Nella descrizione aggiungi due righe, per esempio “Referente: Luca” e “Ricontatto: 2026-12-18”.'));host.append(how);
  const archive=el('details');archive.append(el('summary','Riepilogo del briefing'));host.append(archive);
