@@ -445,11 +445,11 @@ function renderBrief(){
  hero.append(intro,image(8));host.append(hero);
  const plan=div('bm-card');host.append(plan);
  const agenda=group(plan,'Promemoria','bm-more');
- const overlaps=verifiedOverlaps(data.events).length;
+
  if(live&&session)collect(plan,sourceNotice);
  if(live&&session&&waitingIssue)msg(plan,'Attese · '+waitingIssue);
  if(live&&waitingProjects.length)btn('In attesa · '+waitingProjects.length+' · Da ricontattare · '+reminders,()=>navigate('In attesa'),plan).className='bm-link';
- if(overlaps)plan.append(div('bm-alert','Sovrapposizioni orarie · '+overlaps));
+
  collect(agenda,()=>{renderOrganizational(data);renderFamilyChecks(data)});
  const actions=[],seen=new Set(first?[displayTitle(first).toLowerCase()]:[]);
  const add=(x,l)=>{if(!x)return;const k=String(x.title||x).toLowerCase().trim();if(!seen.has(k)){actions.push([x,l]);seen.add(k)}};
@@ -476,7 +476,7 @@ function renderBrief(){
  if(agenda.children.length===1)agenda.remove();else plan.append(agenda);
  if(live&&session)todayNis(host,r,day);
  const w=live&&weatherNow?.date===day?weatherNow:null;
- const forecast=div('bm-forecast'),left=div('');
+ const forecast=div('bm-forecast'),left=div('forecast-copy');
  left.append(div('bm-label',live?'Firenze · Meteo e outfit':'Outfit archiviato','small'));
  if(w){
   left.append(el('strong',w.min+'° – '+w.max+'° · '+weatherLabel(w.code)));
@@ -486,7 +486,9 @@ function renderBrief(){
  const stamp=new Date(r.outfitCreatedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'short'});
  left.append(el('small','Outfit creato il '+stamp+(r.localLook?' · non salvato':'')));
  }
- forecast.append(left);
+ const weatherIcon=div('weather-symbol');weatherIcon.setAttribute('aria-hidden','true');
+ weatherIcon.textContent=!w?'◌':w.code<2?'☀':w.code<4?'⛅':w.code<=48?'🌫️':w.code>=95?'⛈️':w.code>=71&&w.code<=77?'❄️':'🌧️';
+ forecast.append(weatherIcon,left);
  const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
  if(outfit){
   const ids=wardrobeParts(String(outfit.description||outfit.title||outfit)).ids;
@@ -625,8 +627,9 @@ function matchesWait(x){
 }
 async function loadWaitingProjects(current){
  const version=++waitingVersion;
- const [remote,local,horizon,worn,bases]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date,source&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1'),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=30'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
+ const [remote,local,horizon,worn,bases,decisions]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date,source&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1'),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=30'),api('/rest/v1/cockpit_rotation?select=slot,base'),api('/rest/v1/cockpit_risk_state?select=alert_key&resolved=eq.true')]);
  if(current!==session||version!==waitingVersion)return;
+ if(!savingRisk){riskOwner=current.user.id;riskReady=Array.isArray(decisions.value);resolvedKeys=new Set((decisions.value||[]).map(x=>x.alert_key))}
  const feed=remote.value,entries=[];
  clothes16=worn.value||[];bases16=bases.value||[];closetError=!worn.value||!bases.value;
  outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=(local.value||[]).filter(x=>!/^NG-/.test(x.source?.id||""));
@@ -816,24 +819,49 @@ function riskLevel(x,day){
  if(x.calendar||!x.date||x.reason==='Verifica risposta'&&x.date===day||/Data da definire|Ricontatto da fissare/.test(x.reason))return 'check';
  return 'routine';
 }
+let resolvedKeys=new Set(),riskOwner='',riskReady=false,savingRisk=false;
+function riskKey(x){
+ return JSON.stringify([x.date||'',x.time||'',x.title,x.reason,x.calendar?'':x.url||'']);
+}
+async function saveRisk(x,value,b){
+ if(savingRisk||!session||riskOwner!==session.user.id)return;
+ const user=session,key=riskKey(x);savingRisk=true;b.disabled=true;b.textContent='Salvataggio…';
+ try{
+ await api('/rest/v1/cockpit_risk_state?on_conflict=owner_id,alert_key','POST',{owner_id:user.user.id,alert_key:key,resolved:value,updated_at:new Date().toISOString()});
+ if(session!==user)return;
+ if(value)resolvedKeys.add(key);else resolvedKeys.delete(key);
+ render();
+ }catch{b.disabled=false;b.textContent='Salvataggio non riuscito · Riprova'}
+ finally{savingRisk=false}
+}
 function riskStatus(day,alerts){
+ const resolved=alerts.filter(x=>session?.user.id===riskOwner&&resolvedKeys.has(riskKey(x)));
+ alerts=alerts.filter(x=>!resolved.includes(x));
  const p=outlookScan?.payload,sources=Object.assign({},p?.google?.sources,p?.microsoft?.sources,p?.icloud?.sources);
  const calendars=p?.date===day&&p.days>0&&['Google 1','Google 2','Microsoft','iCloud'].every(k=>sources[k]==='ok');
- const partial=!calendars||!projectScan?.tasks||!!waitingIssue;
+ const partial=!riskReady||!calendars||!projectScan?.tasks||!!waitingIssue;
  const urgent=alerts.filter(x=>riskLevel(x,day)==='urgent'),check=alerts.filter(x=>riskLevel(x,day)==='check'),routine=alerts.filter(x=>riskLevel(x,day)==='routine');
- return {urgent,check,routine,partial,calendars,label:urgent.length?'Blocchi o ritardi · '+urgent.length:check.length?'Da verificare · '+check.length:partial?'Verifica incompleta':'Nessun problema rilevato'};
+ return {resolved,urgent,check,routine,partial,calendars,label:urgent.length?'Blocchi o ritardi · '+urgent.length:check.length?'Da verificare · '+check.length:partial?'Verifica incompleta':'Nessun problema rilevato'};
 }
 function riskHub(){
  if(!session)return;
  const day=romeDate(),p=outlookScan?.payload,alerts=cockpitAlerts(day),state=riskStatus(day,alerts);
- const box=contentCard('Rischi operativi');
+ const box=contentCard('Rischi operativi');box.classList.add('risk-dashboard');
  const badge=el('div',state.label);badge.className='risk-state';badge.dataset.level=state.urgent.length?'urgent':state.check.length||state.partial?'check':'ok';box.append(badge);
- if(state.partial)msg(box,'Dati parziali · '+[!state.calendars?'calendari incompleti':'',!projectScan?.tasks||waitingIssue?'progetti da verificare':''].filter(Boolean).join(' · '));
- const groups=[['Blocchi e ritardi',state.urgent],['Sovrapposizioni',state.check.filter(x=>x.reason.startsWith('Sovrapposizione'))],['Altre verifiche',state.check.filter(x=>!x.reason.startsWith('Sovrapposizione'))],['Scadenze e ricontatti nei prossimi 7 giorni',state.routine]];
+ if(state.partial)msg(box,'Dati parziali · '+[!riskReady?'stato delle risoluzioni non disponibile':'',!state.calendars?'calendari incompleti':'',!projectScan?.tasks||waitingIssue?'progetti da verificare':''].filter(Boolean).join(' · '));
+ const groups=[['Blocchi e ritardi',state.urgent],['Sovrapposizioni',state.check.filter(x=>x.reason.startsWith('Sovrapposizione'))],['Altre verifiche',state.check.filter(x=>!x.reason.startsWith('Sovrapposizione'))],['Prossimi 7 giorni',state.routine],['Risolti',state.resolved]];
  for(const [label,items] of groups){
  if(!items.length)continue;
- const d=el('details');d.className='row-details';d.open=items!==state.routine&&items.length<=5;d.append(el('summary',label+' · '+items.length));box.append(d);
- for(const x of items){const row=el('div');row.className='risk15';row.append(el('small',[x.date?.split('-').reverse().join('/'),x.reason].filter(Boolean).join(' · ')),el('strong',x.title));safeLink(row,x);d.append(row)}
+ const closed=items===state.resolved,normal=items===state.routine;
+ const d=el('details');d.className='risk-set';d.open=!closed&&!normal&&items.length<=5;
+ const summary=el('summary');summary.append(el('span',label),el('b',items.length));d.append(summary);box.append(d);
+ if(normal)msg(d,'Scadenze e ricontatti');
+ for(const x of items){const row=el('div');row.className='risk15';row.append(el('small',[x.date?.split('-').reverse().join('/'),x.reason].filter(Boolean).join(' · ')),el('strong',x.title));const tools=el('div');tools.className='risk-tools';safeLink(tools,x);
+ if(!normal&&riskReady&&riskOwner===session.user.id){
+ const b=btn(closed?'Riapri':'✓ Segna come risolto',()=>saveRisk(x,!closed,b),tools);
+ b.title='Solo nel Cockpit. Attività e calendari restano invariati.';
+ }
+ row.append(tools);d.append(row)}
  }
  if(p?.date===day)msg(box,'Calendari · '+p.days+' giorni · '+new Date(outlookScan.updated_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}));
  msg(box,waitingAt?'Progetti e attese · '+waitingAt:'Caricamento progetti…');
