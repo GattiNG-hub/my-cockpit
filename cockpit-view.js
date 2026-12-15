@@ -316,7 +316,9 @@ function wardrobeParts(text){
  return {parts,ids:[...seen]};
 }
 function renderWardrobe(){
- const list=report===demo?[]:(report.outfits||[]).filter(Boolean);
+ const original=report===demo?[]:(report.outfits||[]).filter(Boolean);
+ const rot=original.length&&session&&report.date===romeDate()&&report.outfitCreatedAt?rotate16(report.date,original):null;
+ const list=rot?rot.looks:original;
  const checks=report===demo?[]:report.outfitChecklist||[];
  const box=contentCard('Outfit a strati');
  if(!list.length){msg(box,'Outfit non disponibile.');rows(contentCard('Checklist abbigliamento'),checks);return;}
@@ -352,6 +354,7 @@ function renderWardrobe(){
    if(extras.length)panel.append(el('p',extras.join(' · ')));
   }
   safeLink(panel,x);
+  if(rot)wearControls16(panel,rot,report.date,text);
   const todo=el('div');todo.className='look-check';
   const lines=checks.filter(c=>/prima di uscire/i.test(c?.title||'')).map(c=>c.description).filter(Boolean);
   if(lines.length){
@@ -483,7 +486,7 @@ function renderBrief(){
  left.append(el('small','Outfit creato il '+stamp+(r.localLook?' · non salvato':'')));
  }
  forecast.append(left);
- const outfit=arr(r.outfits)[0];
+ const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
  if(outfit){
   const ids=wardrobeParts(String(outfit.description||outfit.title||outfit)).ids;
   for(const id of [ids.find(i=>i<4),ids.find(i=>[4,8,13].includes(i))??ids.find(i=>i>=4)].filter(Number.isInteger)){
@@ -505,12 +508,10 @@ function renderBrief(){
  const events=partition(scanEvents(future.date)).events,w=future.weather,h=w.hourly;
  const suggestion=makeLook({max:w.daily.temperature_2m_max[0],code:w.daily.weather_code[0],periods:[{min:Math.min(...h.temperature_2m.slice(6)),wind:Math.max(...h.wind_speed_10m),rain:Math.max(...h.precipitation_probability)}]},events,future.outfitCreatedAt);
  const preview=group(weather,'Domani · '+date(future.date),'bm-more');
- const seq=Math.floor((Date.parse(future.date)-Date.parse('2026-10-26'))/604800000)%3;
- const dow=new Date(future.date+'T12:00Z').getUTCDay();
- const base=seq===2?['','Velluto beige, girocollo navy, T-shirt bianca, Chelsea marroni','Chino blu, polo cammello, blazer grigio chiaro, mocassini marroni','Velluto marrone, Oxford azzurra, blazer navy, stringate marroni','Chino beige, polo nera, blazer antracite, mocassini neri','Jeans blu, camicia denim azzurra, sneaker bianche'][dow]:seq===1?({3:'Chino antracite, girocollo navy, T-shirt bianca, trench beige, Chelsea marroni',4:'Chino navy, polo cammello, blazer navy facoltativo, trench beige, mocassini'}[dow]):null;
- if(base)msg(preview,'Base settimana '+['A','B','C'][seq]+' · '+base);
+ const rotation=rotate16(future.date,suggestion.outfits);
+ msg(preview,rotation.label+' · '+rotation.reason);
  msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
- for(const item of suggestion.outfits)line(preview,item,'Domani');
+ for(const item of rotation.looks)line(preview,item,'Domani');editBase16(preview,rotation);
  }
  dailyExtras(host,plan,group,line,r,day);
  }
@@ -545,6 +546,8 @@ function renderBrief(){
  if(!featured.size)msg(news,'Nessun titolo disponibile.');
  const social=div('bm-card bm-social');host.append(social);
  social.append(el('h3','Trend social'));
+ if(r.watchAt)social.append(el('small','Rilevati · '+new Date(r.watchAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
+ if(r.nisSignals?.length&&live)btn('Variazioni NIS2 · '+r.nisSignals.length,()=>navigate('Rischi'),plan).className='bm-link';
  for(const [key,name,server,link] of [
   ['trend-it','Italia','mastodon.uno','https://trends24.in/italy/'],
   ['trend-world','Mondo','mastodon.social','https://trends24.in/']
@@ -552,8 +555,9 @@ function renderBrief(){
   const area=div('bm-area');social.append(area);
   const local=key==='trend-it',block=r.editorial?.[key];
   area.append(el('h4',name));
-  const picks=block?.state==='not_checked'?[]:arr(block?.items);
-  for(const entry of picks.slice(0,3))line(area,entry,'Dal briefing');
+  const picks=r.watch?trends16(r.watch,local):block?.state==='not_checked'?[]:arr(block?.items);
+  if(r.watch&&!local)msg(area,'Google · campione USA, Regno Unito, Germania, Giappone e Brasile');
+  for(const entry of picks.slice(0,3))line(area,entry,entry.source||'Dal briefing');
   if(picks.length>3){const more=group(area,'Altri trend','bm-more');picks.slice(3).forEach(entry=>line(more,entry,''))}
   if((r.date||day)==='2026-12-14'){
    const x=local?{title:'Napoli–Milan, Ore 14 e il derby di Roma',description:'Su X si parla di Napoli–Milan e del derby Lazio–Roma. Tra le conversazioni sportive si inserisce il programma Ore 14.'}:{title:'TV giapponese · CDTV e Shabekuri 007',description:'Su X emergono programmi giapponesi di musica e varietà, fra cui CDTV Live! Live! e Shabekuri 007. È un picco nella classifica globale, non una misura del pubblico di ogni Paese.'};
@@ -562,7 +566,7 @@ function renderBrief(){
   if(live){
    const zone=div('bm-tags');area.append(zone);
    const anchor=el('a','X · Classifica '+name+' ↗');anchor.href=link;anchor.target='_blank';anchor.rel='noopener noreferrer';area.append(anchor);
-   if(session&&typeof document!=='undefined'&&typeof window!=='undefined')loadSocialTags(server,zone);
+   if(!r.watch?.[local?'mi':'mw']?.ok&&session&&typeof document!=='undefined'&&typeof window!=='undefined')loadSocialTags(server,zone);
   }else if(!picks.length&&r.date!=='2026-12-14')msg(area,'Nessun trend archiviato.');
   for(const item of arr(block?.links))safeLink(area,item);
  }
@@ -619,9 +623,10 @@ function matchesWait(x){
 }
 async function loadWaitingProjects(current){
  const version=++waitingVersion;
- const [remote,local,horizon]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1')]);
+ const [remote,local,horizon,worn,bases]=await Promise.allSettled([api('/functions/v1/cockpit-projects-read','POST',{}),api('/rest/v1/cockpit_project_items?select=title,status,description,due_date&kind=eq.issue&archived=eq.false&limit=1000'),api('/rest/v1/cockpit_horizon?select=payload,updated_at&limit=1'),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=30'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
  if(current!==session||version!==waitingVersion)return;
  const feed=remote.value,entries=[];
+ clothes16=worn.value||[];bases16=bases.value||[];closetError=!worn.value||!bases.value;
  outlookScan=horizon.value?.[0]||null;projectScan=feed||null;scanLocal=local.value||[];
  function addEntry(x,source,url){
   const w=CockpitZero.waitInfo(x);if(!w)return;
@@ -735,5 +740,117 @@ function riskHub(){
  msg(nis,feed?'Ultima rassegna · '+new Date(r.feedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Rassegna di oggi non disponibile');
  if(feed&&!feed.items?.length)msg(nis,'Nessun titolo NIS nel feed ACN esaminato.');
  for(const x of feed?.items||[]){nis.append(el('strong',x.title));msg(nis,x.description);safeLink(nis,x)}
- safeLink(nis,{url:'https://www.acn.gov.it/portale/nis/notizie-ed-eventi'});
+ nis16(nis,r);if(!r?.watch)safeLink(nis,{url:'https://www.acn.gov.it/portale/nis/notizie-ed-eventi'});
+}
+
+let clothes16=[],bases16=[],closetError=false;
+const rotation16=[
+'Chino blu navy, Camicia bianca, Blazer grigio chiaro, Scarpe marroni',
+'Chino beige sabbia, Polo nera leggera, Mocassini neri',
+'Chino blu medio, Camicia azzurra, Blazer navy, Stringate marroni',
+'Chino tortora, Dolcevita marrone cioccolato, Chelsea marroni',
+'Jeans blu medio, Camicia denim azzurra, Sneaker bianche',
+'Jeans blu medio, Felpa nera con cappuccio, Sneaker bianche',
+'Chino beige, Girocollo navy, T-shirt bianca, Sneaker bianche',
+'Chino navy, Dolcevita marrone cioccolato, Blazer grigio chiaro, Chelsea marroni',
+'Chino tortora, Camicia bianca, Blazer navy, Scarpe marroni',
+'Chino grigio antracite, Girocollo navy, T-shirt bianca, Chelsea marroni',
+'Chino navy, Polo cammello, Blazer navy, Mocassini testa di moro',
+'Jeans blu medio, Camicia di flanella grigio chiaro, Sneaker bianche',
+'Chino beige, Girocollo nero, T-shirt nera, Sneaker bianche',
+'Jeans blu medio, Polo nera leggera, Sneaker bianche',
+'Pantaloni di velluto beige, Girocollo navy, T-shirt bianca, Chelsea marroni',
+'Chino blu medio, Polo cammello leggera, Blazer grigio chiaro, Mocassini testa di moro',
+'Pantaloni di velluto marrone, Camicia Oxford azzurra, Blazer navy, Stringate marroni',
+'Chino beige sabbia, Polo nera leggera, Mocassini neri',
+'Jeans blu medio, Camicia denim azzurra, Sneaker bianche',
+'Chino blu medio, Camicia di flanella grigio chiaro, Chelsea marroni',
+'Jeans blu medio, Girocollo navy, T-shirt bianca, Sneaker bianche'];
+function rotate16(date,looks){
+ const slot=((Math.round((Date.parse(date)-Date.parse('2026-10-26'))/86400000)%21)+21)%21;
+ const saved=bases16.find(x=>x.slot===slot),base=saved?.base||rotation16[slot],label='Settimana '+'ABC'[Math.floor(slot/7)]+' · '+dateAt(date,{weekday:'long'});
+ const orig=looks[0]?.description||'',cold=/sciarpa/i.test(orig),rain=/parka/i.test(orig),work=/lavoro/i.test(looks[0]?.title||'');
+ const gear=orig.split(', ').filter(x=>/^(cappotto|parka|sciarpa|berretto)/i.test(x));
+ const repeated=clothes16.find(x=>x.day<date&&x.day>=addDays(date,-3)&&base.split(', ').some(piece=>/chino|pantaloni|jeans|camicia|dolcevita/i.test(piece)&&x.look.toLowerCase().includes(piece.toLowerCase())));
+ const body=base.split(/[,;]\s*/).filter(x=>!(/blazer.*antracite|mezza zip/i.test(x)));
+ if([9,10].includes(slot)&&!gear.length)body.unshift('Trench beige');
+ if(cold&&body.some(x=>/polo|camicia/i.test(x))&&!body.some(x=>/blazer|flanella/i.test(x)))body.push('Maglia blu navy');
+ if(rain)for(let i=0;i<body.length;i++)if(/sneaker|mocassini/i.test(body[i]))body[i]='Chelsea marroni';
+ const baseLook={title:'Rotazione '+'ABC'[Math.floor(slot/7)],description:[...gear,...body].join(', ')};
+ const fallback={...looks[0],description:orig.replace(/Mezza zip/ig,'Maglia blu navy').replace(/Polo panna/ig,cold?'Polo panna':'Polo nera leggera')};
+ const preferLive=!!repeated||work&&!/blazer/i.test(base)||!gear.length&&/velluto|flanella|dolcevita|felpa|girocollo/i.test(base);
+ return {slot,base,label,reason:closetError?'Storico non disponibile':repeated?'Capo già indossato il '+dateAt(repeated.day,{day:'numeric',month:'short'}):saved?'Base personalizzata':[9,10,14,15,16,18].includes(slot)?'Base recuperata':'Base proposta',looks:preferLive?[fallback,baseLook]:[baseLook,{...fallback,title:'Alternativa'}]};
+}
+function wearControls16(panel,rot,date,text){
+ const account=session,existing=clothes16.find(x=>x.day===date);
+ msg(panel,rot.label+' · '+rot.reason);
+ if(existing)msg(panel,'Indossato · '+existing.look);
+ const wear=btn(existing?'Correggi look indossato':'Segna come indossato',async()=>{
+ wear.disabled=true;
+ try{await api('/rest/v1/cockpit_worn?on_conflict=owner_id,day','POST',{owner_id:account.user.id,day:date,look:text});
+ if(account!==session)return;clothes16=[{day:date,look:text},...clothes16.filter(x=>x.day!==date)];render();
+ }catch{wear.disabled=false;msg(panel,'Salvataggio non riuscito. Riprova.')}
+ },panel);
+ wear.disabled=existing?.look===text;
+ editBase16(panel,rot);
+ const all=el('details');all.append(el('summary','Rotazione completa · 3 settimane'));panel.append(all);
+ all.ontoggle=()=>{if(!all.open||all.children.length>1)return;
+ for(let i=0;i<21;i++){const day=addDays('2026-10-26',i),sample=rotate16(day,[{description:''}]);editBase16(all,sample)}
+ };
+}
+function editBase16(panel,rot){
+ const account=session,d=el('details');d.append(el('summary','Personalizza · '+rot.label));panel.append(d);
+ const field=el('textarea');field.value=rot.base;field.rows=4;field.maxLength=400;field.style.width='100%';field.setAttribute('aria-label','Capi separati da virgola');d.append(field);
+ btn('Salva per questa rotazione',async()=>{
+ const base=field.value.trim();if(base.length<2)return;
+ try{await api('/rest/v1/cockpit_rotation?on_conflict=owner_id,slot','POST',{owner_id:account.user.id,slot:rot.slot,base});
+ if(session!==account)return;bases16=[{slot:rot.slot,base},...bases16.filter(x=>x.slot!==rot.slot)];render();
+ }catch{msg(d,'Base non salvata. Riprova.')}
+ },d);
+}
+
+function clean16(t){return String(t||'').replace(/&amp;/g,'&').replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>')}
+function trends16(w,local){
+ const sources=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'],names={xi:'X Italia',xw:'X mondo',mi:'Mastodon.uno',mw:'Mastodon.social',it:'Google Italia',gb:'Google UK',us:'Google USA',de:'Google Germania',jp:'Google Giappone',br:'Google Brasile'};
+ const norm=t=>clean16(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ const unique=new Map();
+ for(const k of sources)for(const [i,x] of (w[k]?.items||[]).entries()){
+ const key=norm(x.title);if(!key)continue;
+ const old=unique.get(key),name=names[k]+' · '+(i+1)+'°';
+ const item=old||{title:clean16(x.title),url:clean16(x.url)||w[k].url,source:'',k};
+ item.source+=(old?' / ':'')+name;
+ if(x.description&&!item.description){item.description='Articolo collegato · '+clean16(x.description)+(x.traffic?' · '+x.traffic+' ricerche':'');item.url=clean16(x.url)||w[k].url}
+ unique.set(key,item);
+ }
+ const all=[...unique.values()];
+ for(const x of all)if(!x.description){
+ const key=norm(x.title),link=key.length>4&&all.find(y=>y.description?.startsWith('Articolo')&&norm(y.description).includes(key));
+ if(link){x.description=link.description;x.url=link.url}
+ else x.description='In classifica su '+x.source+'. Motivo del picco non verificato.';
+ }
+ const picks=sources.flatMap(k=>all.filter(x=>x.k===k).slice(0,k.startsWith('x')?3:local?2:1));
+ return [...new Set([picks[0],all.find(x=>x.k!==sources[0]&&x.description.startsWith('Articolo')),picks[1],...picks,...all.filter(x=>x.k===sources[0])].filter(Boolean))];
+}
+function nis16(box,r){
+ if(!r?.watch)return;
+ const w=r.watch,signals=r.nisSignals||[];
+ const titles={ac:'Normativa ACN',ni:'Notizie NIS',ob:'Obblighi ACN',eu:'Commissione europea',enisa:'ENISA'};
+ msg(box,'Confronto · '+new Date(r.watchAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'}));
+ const missing=Object.keys(titles).filter(k=>!w[k]?.ok);
+ if(missing.length)msg(box,'Non verificate · '+missing.map(k=>titles[k]).join(', '));
+ if(!signals.length)msg(box,'Nessuna variazione registrata dal primo confronto.');
+ for(const x of signals){
+ const d=el('details');d.className='row-details';box.append(d);
+ d.append(el('summary',clean16(x.title)));
+ msg(d,'Rilevata il '+new Date(x.at).toLocaleString('it-IT',{timeZone:'Europe/Rome'})+' · '+titles[x.key]);
+ const tasks=[];
+ if(/notific|incident|csirt/i.test(x.title))tasks.push('CISO · confronta tempi e canali di notifica con la procedura incidenti');
+ if(/misur|audit|sicurezz|security|rischi/i.test(x.title))tasks.push('IT Manager · verifica controlli tecnici ed evidenze di audit');
+ if(/registr|soggett|ambito|scaden|termin|prorog/i.test(x.title))tasks.push('Verifica ambito, soggetti coinvolti e calendario degli adempimenti');
+ const dates=x.title.match(/\b\d{1,2}[ /.-](?:\d{1,2}|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)[ /.-]\d{4}\b/gi);
+ if(dates)msg(d,'Date nel titolo da verificare · '+dates.join(', '));
+ msg(d,tasks.join(' · ')||'Verifica se la modifica incide su obblighi o scadenze.');safeLink(d,x);
+ }
+ const d=el('details');d.className='row-details';d.append(el('summary','Fonti monitorate'));box.append(d);
+ for(const [k,name] of Object.entries(titles))if(/^https:\/\//.test(w[k]?.url||'')){const a=el('a',name+' ↗');a.href=w[k].url;a.target='_blank';a.rel='noopener noreferrer';const p=el('p');p.append(a);d.append(p)}
 }
