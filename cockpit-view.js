@@ -429,8 +429,11 @@ function renderBrief(){
  }
  const data=partition(session?(live?unifiedAgenda().concat(waitingProjects):arr(r.agenda)):[]);
  const now=currentTime(),next=data.events.find(x=>x.time&&(!live||x.time>=now));
- const calls=live?waitingProjects.filter(t=>t.follow&&t.follow<=day).map(t=>({title:'Verifica risposta · '+(t.who||'Referente')+' · '+t.title,kind:'task',dueDate:t.follow,url:t.url,period:t.follow<day?'Arretrati':'Oggi'})):[];
- const todo=[...calls,...data.tasks.filter(x=>!/^\s*\*\s/.test(x.title)&&(!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x))))].sort((a,b)=>String(a.period==='Arretrati'?'00:00':a.time||'99').localeCompare(String(b.period==='Arretrati'?'00:00':b.time||'99')));
+ const reminders=waitingProjects.filter(t=>t.follow&&t.follow<=day).length;
+ const late=x=>x.dueDate?x.dueDate.slice(0,10)<day:x.period==='Arretrati';
+ const todo=data.tasks.filter(x=>!/^\s*\*\s/.test(x.title)&&(!live||(x.source==='Todoist'&&(!x.dueDate||x.dueDate.slice(0,10)<=day))))
+ .map(x=>late(x)?{...x,period:'Arretrati'}:x)
+ .sort((a,b)=>Number(late(b))-Number(late(a))||String(a.dueDate||day).slice(0,10).localeCompare(String(b.dueDate||day).slice(0,10))||(a.time||'99').localeCompare(b.time||'99'));
  const runnable=x=>!live||(!matchesWait(x)&&!CockpitZero.waitInfo(x));const pri=arr(r.priorities).filter(runnable),dec=arr(r.decisions).filter(runnable);
  const hero=div('bm-hero'),intro=div('bm-intro');
  const first=next||data.events.find(x=>!x.time)||todo[0]||pri[0];
@@ -448,7 +451,7 @@ function renderBrief(){
  const agenda=group(plan,counts,'bm-agenda');agenda.firstElementChild.setAttribute('aria-label','Apri agenda, scadenze e decisioni');
  if(live&&session)collect(plan,sourceNotice);
  if(live&&session&&waitingIssue)msg(plan,'Attese · '+waitingIssue);
- if(live&&waitingProjects.length)btn('Attese e deleghe · '+waitingProjects.length,()=>navigate('In attesa'),plan).className='bm-link';
+ if(live&&waitingProjects.length)btn('In attesa · '+waitingProjects.length+' · Da ricontattare · '+reminders,()=>navigate('In attesa'),plan).className='bm-link';
  if(overlaps)plan.append(div('bm-alert','Sovrapposizioni orarie · '+overlaps));
  for(const [name,items,t] of [['Appuntamenti',data.events,'event'],['Scadenze',todo,'task'],['In attesa',data.waiting,'waiting']]){
   if(items.length){agenda.append(el('h4',name));agendaRows(agenda,items,'',t)}
@@ -457,10 +460,20 @@ function renderBrief(){
  const actions=[],seen=new Set(first?[displayTitle(first).toLowerCase()]:[]);
  const add=(x,l)=>{if(!x)return;const k=String(x.title||x).toLowerCase().trim();if(!seen.has(k)){actions.push([x,l]);seen.add(k)}};
  const task=x=>add(x,x?.period==='Arretrati'?'Scaduta':x?.time?'Entro le '+x.time:'Da fare');
+ if(live){for(const x of todo)actions.push([x,late(x)?'Scaduta':x.time?'Entro le '+x.time:'Da fare']);}else{
  add(pri.find(x=>x!==first),'Priorità');task(todo.find(x=>x!==first));add(dec[0],'Da decidere');
  pri.forEach(x=>add(x,'Priorità'));todo.forEach(task);dec.forEach(x=>add(x,'Da decidere'));
- const titleRow=div('bm-title');plan.append(titleRow);if(actions.length)titleRow.append(el('h3',live?'Da fare oggi':'Da fare'));
- actions.slice(0,3).forEach(([x,l],i)=>line(plan,x,l,'0'+(i+1)));
+ }
+ const titleRow=div('bm-title');plan.append(titleRow);if(actions.length)titleRow.append(el('h3',live?'Da fare oggi · '+todo.length:'Da fare'));
+ if(live&&actions.length){
+  const list=div('today-due');plan.append(list);
+  if(actions.length>5){
+   list.classList.add('scroll-five');list.tabIndex=0;
+   list.setAttribute('role','region');list.setAttribute('aria-label','Scadenze Todoist · '+actions.length);
+  }
+  actions.forEach(([x,l],i)=>line(list,x,l,String(i+1).padStart(2,'0')));
+  if(actions.length>5)plan.append(div('bm-label','Scorri per vedere tutte le '+actions.length+' attività ↓','small'));
+ }else actions.slice(0,3).forEach(([x,l],i)=>line(plan,x,l,'0'+(i+1)));
  if(dec.length||pri.length||r.review?.length||r.risks?.length){
   const other=group(agenda,'Priorità, decisioni e revisione','bm-more');
   for(const [l,items] of [['Priorità',pri],['Da decidere',dec],['Rischi',arr(r.risks)],['Revisione',arr(r.review)]])items.forEach(x=>line(other,x,l));
@@ -700,7 +713,7 @@ function dailyExtras(host,plan,group,line,r,day){
  const alerts=cockpitAlerts(day),urgent=alerts.filter(x=>x.rank===0);
  if(urgent.length)btn('Urgenti · '+urgent.length+' → Rischi',()=>navigate('Rischi'),plan).className='bm-link';
  const focus=group(plan,'Scadenze per fascia oraria','bm-more');
- const due=unifiedAgenda().filter(x=>itemType(x)==='task'&&!/^\s*\*\s/.test(x.title)&&!matchesWait(x)&&!CockpitZero.waitInfo(x));
+ const due=todo;
  for(const [name,match] of [['Arretrati',0],['Mattina',1],['Pomeriggio',2],['Senza orario',3]]){
  const selected=due.filter(x=>(x.dueDate<day||x.period==='Arretrati'?0:x.time?x.time<'13:00'?1:2:x.period==='Mattina'?1:x.period==='Pomeriggio'?2:3)===match);
  if(selected.length){focus.append(el('h4',name+' · '+selected.length));agendaRows(focus,selected,'','task')}
