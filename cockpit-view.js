@@ -602,7 +602,10 @@ function renderBrief(){
  if(!featured.size)msg(news,'Nessun titolo disponibile.');
  const social=div('bm-card bm-social');host.append(social);
  social.append(el('h3','Trend social'));
- if(r.watchAt)social.append(el('small','Rilevati · '+new Date(r.watchAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
+ const editorialTrends=key=>{const b=r.editorial?.[key];return b&&b.state!=='not_checked'?arr(b.items):[]};
+ const storedTrends={it:r.watch?trends16(r.watch,true):[],world:r.watch?trends16(r.watch,false):[]};
+ const trendAt=r.trendAt||(storedTrends.it.length||storedTrends.world.length?r.watchAt:null);
+ if(trendAt&&Number.isFinite(Date.parse(trendAt)))social.append(el('small','Rilevati · '+new Date(trendAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
 
  for(const [key,name,server,link] of [
   ['trend-it','Italia','mastodon.uno','https://trends24.in/italy/'],
@@ -611,8 +614,11 @@ function renderBrief(){
   const area=div('bm-area');social.append(area);
   const local=key==='trend-it',block=r.editorial?.[key];
   area.append(el('h4',name));
-  const picks=r.watch?trends16(r.watch,local):block?.state==='not_checked'?[]:arr(block?.items);
-  if(r.watch&&!local)msg(area,'Google · campione USA, Regno Unito, Germania, Giappone e Brasile');
+  const native=storedTrends[local?'it':'world'];
+  const imported=editorialTrends(key);
+  const picks=native.length?native:imported;
+  if(native.length&&!local)msg(area,'Google · campione USA, Regno Unito, Germania, Giappone e Brasile');
+  if(!picks.length&&block)msg(area,block.note||externalSourceLabels[block.state]||'Trend non disponibili in questa edizione.');
   for(const entry of picks.slice(0,3))line(area,entry,entry.source||'Dal briefing');
   if(picks.length>3){const more=group(area,'Altri trend','bm-more');picks.slice(3).forEach(entry=>line(more,entry,''))}
   if((r.date||day)==='2026-12-14'){
