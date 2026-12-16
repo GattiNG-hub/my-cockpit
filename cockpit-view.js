@@ -1181,6 +1181,24 @@ function nis16(box,r){
  for(const [k,name] of Object.entries(titles))if(/^https:\/\//.test(w[k]?.url||'')){const a=el('a',name+' ↗');a.href=w[k].url;a.target='_blank';a.rel='noopener noreferrer';const p=el('p');p.append(a);d.append(p)}
 }
 
+let rainMode=false;
+const fitLabels=[
+'Chino|Blu navy','Chino|Beige sabbia','Chino|Blu medio','Chino|Tortora','Chino|Antracite','Jeans|Blu medio','Pantaloni|Velluto beige','Pantaloni|Velluto marrone',
+'Camicia|Bianca','Camicia|Azzurra','Camicia|Righe azzurre','Camicia|Denim azzurro','Camicia|Flanella grigia','Polo|Nera leggera','Polo|Cammello','Polo|Panna',
+'Blazer|Grigio chiaro','Blazer|Blu navy','Dolcevita|Cioccolato','Girocollo|Blu navy','Girocollo|Nero','Felpa|Nera con cappuccio','T-shirt|Bianca','T-shirt|Nera',
+'Stringate|Marroni','Mocassini|Testa di moro','Mocassini|Neri','Chelsea|Marroni','Sneaker|Bianche','Cintura|Marrone','Calzini|Lana merino','Calzini|Merino navy',
+'Cappotto|Blu navy','Parka|Navy impermeabile','Sciarpa|Tortora','Berretto|Lana grigio scuro','Trench|Beige','Maglia|Blu girocollo','Parka|Navy imbottito','Blazer|Blu',
+'Clarks|Pelle marrone liscia','Chino|Blu','Guanti|Neri','Ombrello|Pieghevole nero','Occhiali|Da sole','Borraccia|Metallo','Maglia|Mezza zip navy','Girocollo|Marrone scuro'
+];
+function rainOptions(source,main,off){
+ const orig=source.outfits?.[0]||{},cold=/sciarpa|berretto/i.test(orig.description);
+ const formal=/lavoro/i.test(orig.title);
+ const looks=cold?[studioLooks[23],studioLooks[24]]:[[33,9,41,40],[33,8,0,27]];
+ if(formal)looks.reverse();
+ const list=looks.map(ids=>[...ids,43,29,30].filter(id=>!off.includes(id)).map(id=>catalogueNames[id].split('|')[0]).join(', '));
+ const key=t=>singleGarments(t).map(catalogId).sort().join();
+ return list.sort((a,b)=>Number(key(a)===key(main))-Number(key(b)===key(main)));
+}
 let fittingDay='',fittingBusy=false,fittingSeq=0;
 const fittingSets=[[0,1,2,3,4,5,6,7,41],[8,9,10,11,12,13,14,15,22,23],[16,17,39],[18,19,20,21,37,46,47],[24,25,26,27,28,40],[30,31],[32,33,36,38]];
 function fittingOptions(source,day,off){
@@ -1195,30 +1213,39 @@ function fittingOptions(source,day,off){
  }).filter(Boolean).join(', ');
  return [...new Set(pool.filter(x=>!formal||/blazer/i.test(x.description)||!/blazer/i.test(looks[0].description)).map(x=>fix(x.description)).filter(Boolean))];
 }
-async function fitting(){
+async function fitting(cached){
  const host=$('content'),account=session,seq=++fittingSeq,now=romeDate(),tom=addDays(now,1);
  if(!account)return;
  const valid=()=>seq===fittingSeq&&active==='Outfit'&&session===account;
  const box=el('section');box.className='fitting';host.replaceChildren(box);
  const path='/rest/v1/cockpit_outfit_day?owner_id=eq.'+account.user.id;
  try{
- const [days,worn,bases]=await Promise.all([api(path+'&day=gte.'+addDays(now,-3)+'&day=lte.'+tom),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=12'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
+ const [days,worn,bases]=cached||await Promise.all([api(path+'&day=gte.'+addDays(now,-3)+'&day=lte.'+tom),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=12'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
  if(!valid())return;
  clothes16=[...days.filter(r=>r.choice.confirmed).map(r=>({day:r.day,look:r.choice.confirmed})),...worn];bases16=bases;
  const ready=days.some(r=>r.day===tom&&r.payload.outfits?.length);
  const day=ready&&fittingDay!==now?tom:now;
- const row=days.find(r=>r.day===day),state=row?.choice||{};
+ const row=days.find(r=>r.day===day),root=row?.choice||{},rain=rainMode,state=rain?(root.rain||{}):root;
  const source=row?.payload.outfits?row.payload:reports.find(r=>r.date===day)||{};
- const off=state.off||[],options=fittingOptions(source,day,off);
- const confirmed=state.confirmed||worn.find(r=>r.day===day)?.look;
- const text=state.text||confirmed||source.lookProposal?.description||(source.outfitManual&&source.outfits?.[0]?.description)||options[0];
+ const off=state.off||[],mainOptions=fittingOptions(source,day,root.off||[]);
+ const confirmed=root.confirmed||worn.find(r=>r.day===day)?.look;
+ const main=root.text||(!root.rainConfirmed&&confirmed)||source.lookProposal?.description||(source.outfitManual&&source.outfits?.[0]?.description)||mainOptions[0];
+ const options=rain?rainOptions(source,main,off):mainOptions;
+ const text=rain?(state.text||options[0]):main;
  const controls=el('div');controls.className='fitBar';box.append(controls);
  if(ready)for(const d of [now,tom]){const b=btn(d===now?'Oggi':'Domani',()=>{fittingDay=d;render()},controls);b.setAttribute('aria-pressed',String(day===d))}
- if(!text){msg(box,'Outfit non ancora disponibile');return}
+ if(!main){msg(box,'Outfit non ancora disponibile');return}
+ const tabs=el('div');tabs.className='fitBar fitTabs';box.append(tabs);
+ for(const mode of [false,true]){
+ const b=btn(mode?'☂ Pioggia':'Principale',()=>{if(mode===rain||fittingBusy)return;rainMode=mode;void fitting([days,worn,bases])},tabs);
+ b.setAttribute('aria-pressed',String(mode===rain));
+ }
  async function save(change){
  if(fittingBusy||!valid())return;
  fittingBusy=true;box.inert=true;
- const data={choice:{...state,...change},revision:(row?.revision||0)+1};
+ const choice=rain?{...root,text:main,rain:{...state,...change}}:{...root,...change};
+ if(change.confirmed){choice.confirmed=change.confirmed;choice.rainConfirmed=rain}
+ const data={choice,revision:(row?.revision||0)+1};
  try{
  const result=await api(row?path+'&day=eq.'+day+'&revision=eq.'+row.revision:'/rest/v1/cockpit_outfit_day',row?'PATCH':'POST',row?data:{...data,owner_id:account.user.id,day});
  if(!result?.length)throw Error();
@@ -1229,24 +1256,25 @@ async function fitting(){
  grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions);
  if(studioMatch(parts).index>=0||outfitRenderUrl(source,day,text))appendOutfitRender(hero,source,day,text);
  else grid.classList.add('large');
- function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;b.setAttribute('aria-label',name);b.append(clothTile(name));return b}
+ function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;b.setAttribute('aria-label',name);const [type,spec]=(fitLabels[catalogId(name)]||name).split('|');
+ b.append(clothTile(name),el('strong',type),el('small',spec||''));return b}
  const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
  function picker(name,index){
- const id=catalogId(name),choices=fittingSets.find(s=>s.includes(id))||[];
+ const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
  const dialog=el('dialog');dialog.className='fitPicker';box.append(dialog);
  const close=btn('×',()=>dialog.close(),dialog);close.setAttribute('aria-label','Chiudi');
  const list=el('div');list.className='fitGrid';dialog.append(list);
  const replace=j=>parts.map((n,k)=>k===index?catalogueNames[j].split('|')[0]:n).join(', ');
  for(const j of choices.filter(j=>j!==id&&!off.includes(j)&&!parts.some(p=>catalogId(p)===j))){
  tile(list,catalogueNames[j].split('|')[0],()=>{dialog.close();change(replace(j))})}
- if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
+ if(rain&&[33,43].includes(id)){dialog.append(clothTile(name),el('p',fitLabels[id].replace('|',' · ')))}else if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
  const next=choices.find(j=>!off.includes(j)&&!parts.some(p=>catalogId(p)===j));
  dialog.close();change(next==null?parts.filter(p=>p!==name).join(', '):replace(next),[...off,id])
  },dialog).disabled=choices.length>0&&!list.children.length}
  dialog.onclose=()=>dialog.remove();dialog.showModal();
  }
  parts.forEach((name,i)=>tile(grid,name,()=>picker(name,i)));
- const done=confirmed===text;
+ const done=confirmed===text&&!!root.rainConfirmed===rain;
  const ok=btn(done?'✓ Confermato':'✓ Conferma outfit',()=>save({text,confirmed:text}),actions);ok.disabled=done;ok.className='accept';
  const next=btn('↻ Nuova proposta',()=>{
  if(!confirm('Ricreare l’outfit per '+(day===now?'oggi':'domani')+'? Potrai tornare alla proposta precedente.'))return;
