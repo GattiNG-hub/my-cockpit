@@ -329,11 +329,11 @@ function garmentGroups(text){
  }
  return zones;
 }
-function outfitRenderUrl(r,day,text){
+function outfitRenderUrl(r,day,text,kind='worn'){
  const label=String(text||'').trim();
  const candidates=[r,...reports.filter(x=>x!==r&&x.date===addDays(day,-1))];
  for(const row of candidates){
-  const found=(Array.isArray(row?.outfitRenders)?row.outfitRenders:[]).find(x=>x?.date===day&&x?.description===label);
+  const found=(Array.isArray(row?.outfitRenders)?row.outfitRenders:[]).find(x=>x?.date===day&&x?.description===label&&(x.kind||'worn')===kind);
   if(validOutfitRender(found?.image))return found.image;
  }
  return '';
@@ -348,6 +348,31 @@ function appendOutfitRender(host,r,day,text){
  const caption=el('figcaption','Rendering indicativo · vista d’insieme dell’outfit');
  img.addEventListener('error',()=>figure.replaceWith(el('p','Rendering fotografico non caricabile.')));
  img.src=url;figure.append(img,caption);host.append(figure);
+}
+function singleGarments(text){
+ const labels=[],seen=new Set();
+ for(const x of String(text||'').split(/[,;\n]+|\s+[·•]\s+/).map(x=>x.trim()).filter(Boolean)){
+  const s=x.toLowerCase();if(/^(niente|senza|no |evita|non )/.test(s)||seen.has(s))continue;
+  labels.push(x);seen.add(s);
+ }
+ return labels;
+}
+function appendGarmentDetails(host,r,day,text){
+ const pieces=singleGarments(text);
+ if(!pieces.length||pieces.length>9)return;
+ const url=outfitRenderUrl(r,day,text,'details');
+ if(!url){msg(host,'Foto dei singoli capi non ancora disponibili.');return;}
+ const section=el('section');section.className='outfit-details';
+ section.append(el('h4','Capi e accessori'),el('p','Immagini indicative dei singoli pezzi.'));
+ const grid=el('div');grid.className='outfit-detail-grid';
+ pieces.forEach((label,i)=>{
+  const photo=el('figure'),thumb=el('div');thumb.className='outfit-detail-photo';
+  thumb.role='img';thumb.setAttribute('aria-label',label);
+  thumb.style.backgroundImage='url("'+url+'")';
+  thumb.style.backgroundPosition=((i%3)*50)+'% '+(Math.floor(i/3)*50)+'%';
+  photo.append(thumb,el('figcaption',label));grid.append(photo);
+ });
+ section.append(grid);host.append(section);
 }
 function drawOutfitBands(host,text){
  const pieces=garmentGroups(text);
@@ -376,6 +401,7 @@ function renderWardrobe(){
   [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.index)));
   const x=list[state.index],text=String(x.description||x.title||x);
   appendOutfitRender(panel,report,report.date,text);
+  appendGarmentDetails(panel,report,report.date,text);
   drawOutfitBands(panel,text);
   safeLink(panel,x);
   if(rot)wearControls16(panel,rot,report.date,text);
@@ -537,6 +563,7 @@ function renderBrief(){
   const card=group(preview,item.title||'Proposta outfit','bm-more');
   const text=item.description||item.title||'';
   appendOutfitRender(card,r,future.date,text);
+  appendGarmentDetails(card,r,future.date,text);
   drawOutfitBands(card,text);
  }
  editBase16(preview,rotation);
