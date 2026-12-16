@@ -73,13 +73,23 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 #refreshLook{font-size:13px;font-weight:600;min-height:44px;border-radius:22px;border:1px solid #609684;background:transparent;color:inherit;padding:0 13px;cursor:pointer}
 #refreshLook:disabled{opacity:.6}
 @media(max-width:580px){main:has(.today-actions button:not([hidden])) .page-head{flex-wrap:wrap}.today-actions{width:100%}.today-actions button{flex:1;padding-inline:5px!important}}
+</style><style>
+.proposal-board{margin:14px auto;max-width:510px}
+.proposal-board>img{width:100%;height:clamp(320px,47vh,490px);display:block;object-fit:contain;background:radial-gradient(ellipse at 40% 40%,#fffdf9,#e2dbce);border-radius:18px}
+.cloth-tile{background-color:#eeeae4;background-repeat:no-repeat;aspect-ratio:1;border-radius:12px;display:grid;place-items:center;min-width:0;overflow:hidden}
+.cloth-tile img{width:85%;height:94%;object-fit:contain;filter:drop-shadow(2px 4px 3px #201c1933)}
+
+
+.proposal-board figcaption{font-size:13px;margin:6px 0}
+.lookbook{scroll-margin-top:85px}
+@media(max-width:580px){.today-actions #refreshLook{flex:1.55;white-space:normal}}
 </style></head><body>
 <header class="top"><div class="bar"><span class="brand">My Cockpit</span><nav class="main-nav" id="nav" aria-label="Navigazione principale"></nav><div class="bar-actions"><button class="bar-action" id="settings">Impostazioni</button><button class="bar-action" id="theme" aria-label="Cambia tema">◐</button></div></div></header>
-<main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><span class="today-actions"><button hidden id="refreshToday">Aggiorna dati</button><button hidden id="refreshLook">Aggiorna outfit</button></span></header><div hidden role="status" id="refreshNote"></div>
+<main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><span class="today-actions"><button hidden id="refreshToday">Aggiorna dati</button><button hidden id="refreshLook">Genera nuova proposta</button></span></header><div hidden role="status" id="refreshNote"></div>
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" data-lookbook-import="add_outfit_renders" data-garment-photos="details" data-editorial-stamps="feedAt trendAt" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=split-look-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=proposal-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -103,7 +113,7 @@ function makeLook(w,events,createdAt){
  const extras=[wet&&'Ombrello',outside&&'Borraccia',hot&&'Occhiali da sole',cold&&'Guanti'].filter(Boolean);
  return {outfits,outfitChecklist:extras.length?[{title:'Prima di uscire',description:extras.join(', ')}]:[],outfitCreatedAt:createdAt};
 }
-async function publishLook(current,day){
+async function publishLook(current,day,generate=false){
  if(current!==session||romeDate()!==day||weatherError||weatherNow?.date!==day)return 'Outfit non rigenerato · meteo non disponibile';
  const calendars=sourceGroups().slice(1).filter(g=>!g.error&&g.feed?.date===day&&g.expected.some(k=>statusFor(g,k,day)==='OK'));
  if(!calendars.length)return 'Outfit non rigenerato · agenda non disponibile';
@@ -116,19 +126,21 @@ async function publishLook(current,day){
  if(!Array.isArray(rows)||current!==session||day!==romeDate())throw Error();
  const prior=rows[0]?.payload;
  if(rows.length&&(!prior||prior.date!==day||typeof rows[0].updated_at!=='string'))throw Error();
- if(prior?.outfitManual===true){reports=[prior,...reports.filter(x=>x.date!==day)];if(report===demo||report.date===day)report=prior;return 'Outfit personalizzato conservato';}
- const payload={...prior,date:day,...created};
+ if(!generate&&prior?.outfitManual===true){reports=[prior,...reports.filter(x=>x.date!==day)];if(report===demo||report.date===day)report=prior;return 'Outfit personalizzato conservato';}
+ const payload=generate&&prior?.outfits?.length?{...prior}:{...prior,date:day,...created};
+ if(generate)payload.lookProposal=proposalFor(day,created,prior);
  if(prior){
  const guard=prior.outfitCreatedAt?'eq.'+encodeURIComponent(prior.outfitCreatedAt):'is.null';
  await api(path+'&updated_at=eq.'+encodeURIComponent(rows[0].updated_at)+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload,updated_at:stamp});
  }else await api('/rest/v1/briefings','POST',{owner_id:current.user.id,report_date:day,payload,updated_at:stamp});
  if(session!==current)return '';
  const saved=(await api(path+'&select=payload'))[0]?.payload;
- if(saved?.outfitCreatedAt!==stamp||session!==current)throw Error();
+ if((generate?saved?.lookProposal?.at:saved?.outfitCreatedAt)!==stamp||session!==current)throw Error();
  reports=[saved,...reports.filter(x=>x.date!==day)];
  if(report===demo||report.date===day)report=saved;
- return 'Outfit rigenerato e salvato';
+ return generate?'Nuova proposta salvata':'Outfit rigenerato e salvato';
  }catch{
+ if(generate)return 'Proposta non salvata · riprova';
  if(session===current&&(report===demo||report.date===day))report={...(report===demo?{}:report),date:day,...created,localLook:true};
  return 'Outfit solo su questo dispositivo · salvataggio non riuscito';
  }
@@ -179,12 +191,12 @@ async function refreshCockpit(kind){
  }
  if(kind==='data')look='Dati aggiornati · Outfit non rigenerato';
  else if(brief.status==='rejected')look='Outfit conservato · lettura non riuscita';
- else look=await publishLook(current,day);
+ else look=await publishLook(current,day,kind==='outfit');
  if(current!==session)return;
- refreshPartial=issues.length>0||kind!=='data'&&!['Outfit rigenerato e salvato','Outfit personalizzato conservato'].includes(look);
+ refreshPartial=issues.length>0||kind!=='data'&&!['Nuova proposta salvata','Outfit rigenerato e salvato','Outfit personalizzato conservato'].includes(look);
  refreshNote='Controllo delle '+new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})+' · '+look+(issues.length?' · Dati incompleti o precedenti per '+issues.join(', '):'');
  }catch(e){if(current===session){refreshPartial=true;refreshNote='Aggiornamento incompleto. Riprova.'}}
- finally{if(current===session){refreshBusy=false;render()}}
+ finally{if(current===session){refreshBusy=false;if(kind==='outfit'){keepWeatherOpen=true;report=reports.find(x=>x.date===romeDate())||report}render();if(kind==='outfit'&&active==='TODAY'&&!refreshPartial)document.querySelector('.lookbook')?.scrollIntoView({block:'start'})}}
 };
 function render(){
  const refresh=$('refreshToday'),note=$('refreshNote');
@@ -192,7 +204,7 @@ function render(){
  refresh.disabled=refreshBusy||busySources()||weatherBusy||weekStatus==='loading';
  const lookButton=$('refreshLook');lookButton.hidden=refresh.hidden;lookButton.disabled=refresh.disabled;
  refresh.textContent=refreshBusy&&refreshKind==='data'?'Aggiorno…':'Aggiorna dati';
- lookButton.textContent=refreshBusy&&refreshKind!=='data'?'Aggiorno…':'Aggiorna outfit';
+ lookButton.textContent=refreshBusy&&refreshKind!=='data'?'Aggiorno…':'Genera nuova proposta';
  note.hidden=refresh.hidden||!refreshNote;note.textContent=refreshNote;note.dataset.error=String(refreshPartial);
  const nav=$('nav');nav.replaceChildren();
  for(const [key,label] of groups){
@@ -389,7 +401,7 @@ async function completeMyBriefing(incoming,account,manualOutfit=false,onlyRender
   if(incoming.date!==romeDate()||!Array.isArray(incoming.outfits)||incoming.outfits.length!==1||!incoming.outfits.every(x=>typeof x.title==='string'&&x.title.trim()&&typeof x.description==='string'&&x.description.trim())||!Array.isArray(incoming.outfitChecklist)||!Number.isFinite(Date.parse(incoming.outfitCreatedAt)))throw Error('Correzione outfit non valida');
   incoming={date:incoming.date,outfits:incoming.outfits,outfitChecklist:incoming.outfitChecklist,outfitCreatedAt:incoming.outfitCreatedAt,outfitManual:true};
  }
- const merge=(existing)=>onlyRenders?mergeOutfitRenders(existing,incoming):manualOutfit?{...existing,...incoming}:mergeMissingBriefing(existing,incoming);
+ const merge=(existing)=>onlyRenders?mergeOutfitRenders(existing,incoming):manualOutfit?{...existing,...incoming,lookProposal:null}:mergeMissingBriefing(existing,incoming);
  const owner=account.user.id;
  const base='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(owner)+'&report_date=eq.'+incoming.date;
  const read=()=>api(base+'&select=payload,updated_at');
