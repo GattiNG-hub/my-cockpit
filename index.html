@@ -326,7 +326,15 @@ function mergeMissingBriefing(current,incoming){
   const existing=plainObject(current.editorial)?current.editorial:{};
   const sourceOnly=x=>plainObject(x)&&x.state==='not_checked'&&!(Array.isArray(x.items)&&x.items.length)&&!(Array.isArray(x.links)&&x.links.length);
   const supported=x=>plainObject(x)&&['ok','partial','no_update'].includes(x.state)&&(x.state!=='ok'||(Array.isArray(x.items)&&x.items.length));
-  const missing=Object.entries(incoming.editorial).filter(([k,v])=>/^[a-z][a-z0-9-]{0,40}$/.test(k)&&plainObject(v)&&(!Object.hasOwn(existing,k)||(sourceOnly(existing[k])&&supported(v))));
+  const realItems=v=>Array.isArray(v?.items)&&v.items.some(x=>x?.title&&typeof x.url==='string'&&x.url.startsWith('https://'));
+  const emptyNoUpdate=v=>plainObject(v)&&v.state==='no_update'&&!(Array.isArray(v.items)&&v.items.length);
+  const missing=Object.entries(incoming.editorial)
+   .filter(([k,v])=>/^[a-z][a-z0-9-]{0,40}$/.test(k)&&plainObject(v)&&(!Object.hasOwn(existing,k)||(sourceOnly(existing[k])&&supported(v))||(emptyNoUpdate(existing[k])&&['ok','partial'].includes(v.state)&&realItems(v))))
+   .map(([k,v])=>{
+    if(!emptyNoUpdate(existing[k]))return [k,v];
+    const byUrl=new Map([...(Array.isArray(existing[k].links)?existing[k].links:[]),...(Array.isArray(v.links)?v.links:[])].filter(x=>typeof x?.url==='string'&&x.url.startsWith('https://')).map(x=>[x.url,x]));
+    return [k,{...v,...(byUrl.size?{links:[...byUrl.values()]}:{})}];
+   });
   if(missing.length)next.editorial={...existing,...Object.fromEntries(missing)};
   const trend=k=>k==='trend-it'||k==='trend-world';
   const stamp=(name,test)=>{
