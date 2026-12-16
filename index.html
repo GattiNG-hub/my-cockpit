@@ -63,9 +63,9 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <header class="top"><div class="bar"><span class="brand">My Cockpit</span><nav class="main-nav" id="nav" aria-label="Navigazione principale"></nav><div class="bar-actions"><button class="bar-action" id="settings">Impostazioni</button><button class="bar-action" id="theme" aria-label="Cambia tema">◐</button></div></div></header>
 <main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><button hidden id="refreshToday">Aggiorna tutto</button></header><div hidden role="status" id="refreshNote"></div>
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
-<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
+<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=tiles3"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=outfit-20261216"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -78,14 +78,14 @@ function makeLook(w,events,createdAt){
  const outside=/sopralluogo|cantiere|trasferta|parco|passeggiata|camminata|trekking|stadio/.test(agenda);
  const wet=w.periods.some(p=>p.rain>=40)||w.code>=51,wind=w.periods.some(p=>p.wind>=28);
  const low=Math.min(...w.periods.map(p=>p.min)),hot=w.max>=26,cold=low<10;
- const shell=wet||wind?'Parka':low<14?'Cappotto':'';
+ const shell=wet||wind?'Parka navy impermeabile':low<14?'Cappotto blu navy':'';
  const top=formal?'Camicia bianca':hot||!events.length?'Polo panna':'Camicia azzurra';
  const middle=formal&&!hot?'Blazer blu':low<17?(outside?'Mezza zip':'Maglia blu'):'';
- const trousers=formal&&!wet?'Chino tortora':'Chino blu', shoes=wet||formal?'Scarpe marroni':'Sneaker bianche';
- const gear=[shell,cold&&'Sciarpa',low<4&&'Berretto'];
+ const trousers=formal&&!wet?'Chino tortora':'Chino blu', shoes='Clarks marroni stringate in pelle liscia';
+ const gear=[shell,cold&&'Sciarpa tortora',low<4&&'Berretto in lana grigio scuro'];
  const option=(title,items)=>({title,description:items.filter(Boolean).join(', ')});
- const outfits=[option(formal?'Incontro di lavoro':outside?'In movimento':events.length?'In agenda':'Tempo libero',[...gear,top,middle,trousers,shoes]),
- option('Alternativa',[...gear,formal?'Camicia azzurra':top==='Polo panna'?'Camicia bianca':'Polo panna',middle,wet?trousers:trousers==='Chino blu'?'Chino beige':'Chino blu',shoes])];
+ const outfits=[option(formal?'Incontro di lavoro':outside?'In movimento':events.length?'In agenda':'Tempo libero',[...gear,top,middle,trousers,shoes,'Calzini in merino','Cintura marrone']),
+ option('Alternativa',[...gear,formal?'Camicia azzurra':top==='Polo panna'?'Camicia bianca':'Polo panna',middle,wet?trousers:trousers==='Chino blu'?'Chino beige':'Chino blu',shoes,'Calzini in merino','Cintura marrone'])];
  const extras=[wet&&'Ombrello',outside&&'Borraccia',hot&&'Occhiali da sole',cold&&'Guanti'].filter(Boolean);
  return {outfits,outfitChecklist:extras.length?[{title:'Prima di uscire',description:extras.join(', ')}]:[],outfitCreatedAt:createdAt};
 }
@@ -98,14 +98,15 @@ async function publishLook(current,day){
  const created=makeLook(weatherNow,events,stamp);
  const path='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(current.user.id)+'&report_date=eq.'+day;
  try{
- const rows=await api(path+'&select=payload');
+ const rows=await api(path+'&select=payload,updated_at');
  if(!Array.isArray(rows)||current!==session||day!==romeDate())throw Error();
  const prior=rows[0]?.payload;
- if(rows.length&&(!prior||prior.date!==day))throw Error();
+ if(rows.length&&(!prior||prior.date!==day||typeof rows[0].updated_at!=='string'))throw Error();
+ if(prior?.outfitManual===true){reports=[prior,...reports.filter(x=>x.date!==day)];if(report===demo||report.date===day)report=prior;return 'Outfit personalizzato conservato';}
  const payload={...prior,date:day,...created};
  if(prior){
  const guard=prior.outfitCreatedAt?'eq.'+encodeURIComponent(prior.outfitCreatedAt):'is.null';
- await api(path+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload,updated_at:stamp});
+ await api(path+'&updated_at=eq.'+encodeURIComponent(rows[0].updated_at)+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload,updated_at:stamp});
  }else await api('/rest/v1/briefings','POST',{owner_id:current.user.id,report_date:day,payload,updated_at:stamp});
  if(session!==current)return '';
  const saved=(await api(path+'&select=payload'))[0]?.payload;
@@ -159,7 +160,7 @@ $('refreshToday').onclick=async()=>{
  }
  look=await publishLook(current,day);
  if(current!==session)return;
- refreshPartial=issues.length>0||look!=='Outfit rigenerato e salvato';
+ refreshPartial=issues.length>0||!['Outfit rigenerato e salvato','Outfit personalizzato conservato'].includes(look);
  refreshNote='Controllo delle '+new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})+' · '+look+(issues.length?' · Dati incompleti o precedenti per '+issues.join(', '):'');
  }catch(e){if(current===session){refreshPartial=true;refreshNote='Aggiornamento incompleto. Riprova.'}}
  finally{if(current===session){refreshBusy=false;render()}}
@@ -320,7 +321,12 @@ function mergeMissingBriefing(current,incoming){
  }
  return next;
 }
-async function completeMyBriefing(incoming,account){
+async function completeMyBriefing(incoming,account,manualOutfit=false){
+ if(manualOutfit){
+  if(incoming.date!==romeDate()||!Array.isArray(incoming.outfits)||incoming.outfits.length!==1||!incoming.outfits.every(x=>typeof x.title==='string'&&x.title.trim()&&typeof x.description==='string'&&x.description.trim())||!Array.isArray(incoming.outfitChecklist)||!Number.isFinite(Date.parse(incoming.outfitCreatedAt)))throw Error('Correzione outfit non valida');
+  incoming={date:incoming.date,outfits:incoming.outfits,outfitChecklist:incoming.outfitChecklist,outfitCreatedAt:incoming.outfitCreatedAt,outfitManual:true};
+ }
+ const merge=(existing)=>manualOutfit?{...existing,...incoming}:mergeMissingBriefing(existing,incoming);
  const owner=account.user.id;
  const base='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(owner)+'&report_date=eq.'+incoming.date;
  const read=()=>api(base+'&select=payload,updated_at');
@@ -337,13 +343,13 @@ async function completeMyBriefing(incoming,account){
    }catch(e){if(!/\\(409\\)$/.test(e.message))throw e;continue;}
   }else{
    if(!plainObject(row.payload)||typeof row.updated_at!=='string')throw Error('Edizione non valida');
-   const merged=mergeMissingBriefing(row.payload,incoming);
-   if(JSON.stringify(merged)===JSON.stringify(row.payload))return 'Nessuna sezione mancante da aggiungere';
+   const merged=merge(row.payload);
+   if(JSON.stringify(merged)===JSON.stringify(row.payload))return manualOutfit?'Outfit personalizzato salvato':'Nessuna sezione mancante da aggiungere';
    const same='&updated_at=eq.'+encodeURIComponent(row.updated_at)+'&payload->>outfitCreatedAt='+guard('outfitCreatedAt',row.payload.outfitCreatedAt)+'&payload->>watchAt='+guard('watchAt',row.payload.watchAt);
    await api(base+same,'PATCH',{payload:merged,updated_at:stamp()});current();
   }
   const saved=(await read())?.[0]?.payload;current();
-  if(plainObject(saved)&&JSON.stringify(mergeMissingBriefing(saved,incoming))===JSON.stringify(saved))return 'Sezioni mancanti integrate · dati esistenti conservati';
+  if(plainObject(saved)&&JSON.stringify(merge(saved))===JSON.stringify(saved))return manualOutfit?'Outfit personalizzato salvato':'Sezioni mancanti integrate · dati esistenti conservati';
  }
  throw Error('Edizione aggiornata contemporaneamente: riprova');
 }
@@ -360,6 +366,8 @@ $('file').onchange=async e=>{
   let outcome='';
   if(importMode==='complete_missing'){
    outcome=await completeMyBriefing(payload,account);
+  }else if(importMode==='replace_today_outfit'){
+   outcome=await completeMyBriefing(payload,account,true);
   }else{
    if(importMode!==undefined)throw Error('Modalità importazione non valida');
    await api('/rest/v1/briefings?on_conflict=owner_id,report_date','POST',{owner_id:account.user.id,report_date:r.date,payload,updated_at:new Date().toISOString()});
