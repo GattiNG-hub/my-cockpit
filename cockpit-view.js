@@ -339,6 +339,8 @@ function outfitRenderUrl(r,day,text){
  return '';
 }
 function appendOutfitRender(host,r,day,text){
+ host.dataset.lookDescription=String(text||'').trim();
+ host.dataset.lookDate=day;
  const url=outfitRenderUrl(r,day,text);
  if(!url){msg(host,'Rendering fotografico non disponibile per questo abbinamento.');return;}
  const figure=el('figure');figure.className='outfit-photo';
