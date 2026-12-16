@@ -1232,14 +1232,16 @@ const fitLabels=[
  "Maglia|Blu navy||Mezza zip",
  "Maglia|Marrone scuro||Girocollo"
 ];
-function fitCaption(parent,name){
- const [type,color,material,model]=(fitLabels[catalogId(name)]||name).split('|');
+function garmentFields(name,s){return s?[s.kind,s.color,s.material,s.model]:(fitLabels[catalogId(name)]||name).split('|')}
+function fitCaption(parent,name,s){parent.append(clothTile(name),pieceCaption(name,s))}
+function pieceCaption(name,s){
+ const [type,color,material,model]=garmentFields(name,s);
  const caption=el('span');caption.className='fitCaption';
  caption.append(el('strong',type));
  for(const [label,value] of [['Colore',color],['Materiale',material],['Modello',model]]){
  const line=el('span');line.append(el('b',label+' '),el('span',value||'Da verificare'));caption.append(line);
  }
- parent.append(clothTile(name),caption);
+ caption.dataset.piece=catalogId(name);return caption;
 }
 function rainOptions(source,main,off){
  const orig=source.outfits?.[0]||{},cold=/sciarpa|berretto/i.test(orig.description);
@@ -1271,6 +1273,8 @@ async function fitting(cached){
  const box=el('section');box.className='fitting';host.replaceChildren(box);
  const path='/rest/v1/cockpit_outfit_day?owner_id=eq.'+account.user.id;
  try{
+ const specPath='/rest/v1/cockpit_garment_specs?owner_id=eq.'+account.user.id;
+ const specs=await api(specPath);
  const [days,worn,bases]=cached||await Promise.all([api(path+'&day=gte.'+addDays(now,-3)+'&day=lte.'+tom),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=12'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
  if(!valid())return;
  clothes16=[...days.filter(r=>r.choice.confirmed).map(r=>({day:r.day,look:r.choice.confirmed})),...worn];bases16=bases;
@@ -1285,6 +1289,47 @@ async function fitting(cached){
  const text=rain?(state.text||options[0]):main;
  const controls=el('div');controls.className='fitBar';box.append(controls);
  if(ready)for(const d of [now,tom]){const b=btn(d===now?'Oggi':'Domani',()=>{fittingDay=d;render()},controls);b.setAttribute('aria-pressed',String(day===d))}
+ const records=new Map(specs.map(s=>[s.garment_id,s]));
+ function editPiece(name){
+ const id=catalogId(name),saved=records.get(id),initial=garmentFields(name,saved);
+ const dialog=el('dialog'),form=el('form'),note=el('p');dialog.className='fitPicker editPiece';dialog.setAttribute('aria-label','Modifica capo');
+ note.setAttribute('role','status');form.append(clothTile(name),el('h3','Modifica capo'),el('small','Le modifiche valgono per tutti gli outfit.'));
+ const fields=['kind','color','material','model'],inputs=['Tipologia','Colore','Materiale','Modello'].map((title,i)=>{
+ const label=el('label',title),input=el('input');input.value=initial[i]||'';input.maxLength=i<2?80:120;input.placeholder='Da verificare';input.required=!i;label.append(input);form.append(label);return input});
+ const bar=el('div');bar.className='fitBar';form.append(note,bar);
+ const cancel=btn('Annulla',()=>dialog.close(),bar);cancel.type='button';
+ const submit=el('button','Salva');submit.className='accept';submit.type='submit';bar.append(submit);
+ dialog.append(form);box.append(dialog);dialog.onclose=()=>dialog.remove();dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()};
+ form.onsubmit=async e=>{
+ e.preventDefault();if(!valid()||submit.disabled)return;
+ const data=Object.fromEntries(fields.map((f,i)=>[f,inputs[i].value.trim()]));
+ if(!data.kind){note.textContent='Inserisci la tipologia.';return}
+ submit.disabled=cancel.disabled=true;note.textContent='Salvataggio…';
+ try{
+ const result=await api(saved?specPath+'&garment_id=eq.'+id+'&revision=eq.'+saved.revision:'/rest/v1/cockpit_garment_specs',saved?'PATCH':'POST',saved?{...data,revision:saved.revision+1}:{...data,garment_id:id,owner_id:account.user.id});
+ if(!valid())return;
+ if(!result?.length)throw Error('conflict');
+ records.set(id,result[0]);
+ for(const caption of box.querySelectorAll('.fitCaption[data-piece="'+id+'"]'))caption.replaceWith(pieceCaption(name,result[0]));
+ dialog.close();
+ }catch(err){note.textContent=err.message==='conflict'||err.message.includes('409')?'Scheda aggiornata altrove. Riapri Outfit prima di riprovare.':'Salvataggio non riuscito. Riprova.';submit.disabled=cancel.disabled=false}
+ };
+ dialog.showModal();
+ }
+ function tile(parent,name,fn){
+ const id=catalogId(name),card=el('div');card.className='pieceCard';parent.append(card);
+ const b=btn('',fn,card);fitCaption(b,name,records.get(id));
+ if(id>=0){const edit=btn('Modifica',()=>editPiece(name),card);edit.className='editLink';edit.setAttribute('aria-label','Modifica '+name)}
+ return b
+ }
+ function wardrobe(){
+ const dialog=el('dialog');dialog.className='fitPicker allPieces';dialog.setAttribute('aria-label','Guardaroba');
+ const close=btn('Chiudi',()=>dialog.close(),dialog);close.className='closePieces';
+ const list=el('div');list.className='fitGrid';dialog.append(list);
+ for(const entry of catalogueNames){const name=entry.split('|')[0];tile(list,name,()=>editPiece(name))}
+ box.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ }
+ const wardrobeBar=el('div');wardrobeBar.className='fitBar';box.append(wardrobeBar);btn('Guardaroba',wardrobe,wardrobeBar);
  if(!main){msg(box,'Outfit non ancora disponibile');return}
  const tabs=el('div');tabs.className='fitBar fitTabs';box.append(tabs);
  for(const mode of [false,true]){
@@ -1304,10 +1349,9 @@ async function fitting(cached){
  finally{fittingBusy=false;box.inert=false;if(valid()){fittingDay=day;render()}}
  }
  const parts=singleGarments(text),hero=el('div'),grid=el('div'),actions=el('div');
- grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions);
+ grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions,wardrobeBar);
  if(studioMatch(parts).index>=0||outfitRenderUrl(source,day,text))appendOutfitRender(hero,source,day,text);
  else grid.classList.add('large');
- function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;fitCaption(b,name);return b}
  const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
  function picker(name,index){
  const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
@@ -1317,7 +1361,7 @@ async function fitting(cached){
  const replace=j=>parts.map((n,k)=>k===index?catalogueNames[j].split('|')[0]:n).join(', ');
  for(const j of choices.filter(j=>j!==id&&!off.includes(j)&&!parts.some(p=>catalogId(p)===j))){
  tile(list,catalogueNames[j].split('|')[0],()=>{dialog.close();change(replace(j))})}
- if(rain&&[33,43].includes(id)){fitCaption(dialog,name)}else if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
+ if(rain&&[33,43].includes(id)){fitCaption(dialog,name,records.get(id))}else if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
  const next=choices.find(j=>!off.includes(j)&&!parts.some(p=>catalogId(p)===j));
  dialog.close();change(next==null?parts.filter(p=>p!==name).join(', '):replace(next),[...off,id])
  },dialog).disabled=choices.length>0&&!list.children.length}
