@@ -105,8 +105,8 @@ async function publishLook(current,day){
  const payload={...prior,date:day,...created};
  if(prior){
  const guard=prior.outfitCreatedAt?'eq.'+encodeURIComponent(prior.outfitCreatedAt):'is.null';
- await api(path+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload});
- }else await api('/rest/v1/briefings','POST',{owner_id:current.user.id,report_date:day,payload});
+ await api(path+'&payload->>outfitCreatedAt='+guard,'PATCH',{payload,updated_at:stamp});
+ }else await api('/rest/v1/briefings','POST',{owner_id:current.user.id,report_date:day,payload,updated_at:stamp});
  if(session!==current)return '';
  const saved=(await api(path+'&select=payload'))[0]?.payload;
  if(saved?.outfitCreatedAt!==stamp||session!==current)throw Error();
@@ -301,7 +301,75 @@ $('cloudLogout').onclick=async()=>{
   }catch{ $('cloudStatus').textContent='Uscita non riuscita. Riprova prima di lasciare un dispositivo condiviso.'; }
   finally{button.disabled=false;}
 };
-$('file').onchange=async e=>{try{if(!session)throw Error('Accedi prima');let f=e.target.files[0];if(!f||f.size>3000000)throw Error('File non valido');let r=JSON.parse(await f.text());if(!r||typeof r.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))throw Error('Data non valida');for(let k of ['priorities','agenda','outfits','news','nis2','review'])if(r[k]!=null&&(!Array.isArray(r[k])||r[k].some(x=>!x||typeof x!=='object')))throw Error('Formato non valido');if((r.agenda||[]).some(x=>x.scope==='Vallina'))throw Error('Vallina non autorizzata');await api('/rest/v1/briefings?on_conflict=owner_id,report_date','POST',{owner_id:session.user.id,report_date:r.date,payload:r});await loadCloud()}catch(err){$('cloudStatus').textContent=err.message}e.target.value=''};
+const BRIEFING_FIELDS=['coverageNote','priorities','decisions','agenda','weekAgenda','weekCheckedAt','todoistPanels','review','risks','news','nis2'];
+const plainObject=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+function mergeMissingBriefing(current,incoming){
+ if(current.date!==incoming.date)throw Error('Date non corrispondenti');
+ const next={...current};
+ for(const k of BRIEFING_FIELDS){
+  if(!Object.hasOwn(next,k)&&Object.hasOwn(incoming,k))next[k]=incoming[k];
+ }
+ for(const group of [['outfits','outfitChecklist','outfitCreatedAt'],['watch','watchAt','nisSignals']]){
+  if(group.some(k=>Object.hasOwn(current,k))||!Object.hasOwn(incoming,group[0]))continue;
+  for(const k of group)if(Object.hasOwn(incoming,k))next[k]=incoming[k];
+ }
+ if(plainObject(incoming.editorial)){
+  const existing=plainObject(current.editorial)?current.editorial:{};
+  const missing=Object.entries(incoming.editorial).filter(([k,v])=>/^[a-z][a-z0-9-]{0,40}$/.test(k)&&plainObject(v)&&!Object.hasOwn(existing,k));
+  if(missing.length) next.editorial={...existing,...Object.fromEntries(missing)};
+ }
+ return next;
+}
+async function completeMyBriefing(incoming,account){
+ const owner=account.user.id;
+ const base='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(owner)+'&report_date=eq.'+incoming.date;
+ const read=()=>api(base+'&select=payload,updated_at');
+ const stamp=()=>new Date().toISOString();
+ const guard=(key,old)=>typeof old==='string'&&old?'eq.'+encodeURIComponent(old):'is.null';
+ const current=()=>{if(session!==account)throw Error('Sessione cambiata')};
+ for(let attempt=0;attempt<3;attempt++){
+  const rows=await read();current();
+  if(!Array.isArray(rows)||rows.length>1)throw Error('Archivio non leggibile');
+  const row=rows[0];
+  if(!row){
+   try{
+    await api('/rest/v1/briefings','POST',{owner_id:owner,report_date:incoming.date,payload:incoming,updated_at:stamp()});current();
+   }catch(e){if(!/\\(409\\)$/.test(e.message))throw e;continue;}
+  }else{
+   if(!plainObject(row.payload)||typeof row.updated_at!=='string')throw Error('Edizione non valida');
+   const merged=mergeMissingBriefing(row.payload,incoming);
+   if(JSON.stringify(merged)===JSON.stringify(row.payload))return 'Nessuna sezione mancante da aggiungere';
+   const same='&updated_at=eq.'+encodeURIComponent(row.updated_at)+'&payload->>outfitCreatedAt='+guard('outfitCreatedAt',row.payload.outfitCreatedAt)+'&payload->>watchAt='+guard('watchAt',row.payload.watchAt);
+   await api(base+same,'PATCH',{payload:merged,updated_at:stamp()});current();
+  }
+  const saved=(await read())?.[0]?.payload;current();
+  if(plainObject(saved)&&JSON.stringify(mergeMissingBriefing(saved,incoming))===JSON.stringify(saved))return 'Sezioni mancanti integrate · dati esistenti conservati';
+ }
+ throw Error('Edizione aggiornata contemporaneamente: riprova');
+}
+$('file').onchange=async e=>{
+ try{
+  if(!session)throw Error('Accedi prima');
+  const account=session,f=e.target.files[0];
+  if(!f||f.size>3000000)throw Error('File non valido');
+  const r=JSON.parse(await f.text());
+  if(!plainObject(r)||typeof r.date!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(r.date))throw Error('Data non valida');
+  for(const k of ['priorities','agenda','outfits','news','nis2','review'])if(r[k]!=null&&(!Array.isArray(r[k])||r[k].some(x=>!plainObject(x))))throw Error('Formato non valido');
+  if((r.agenda||[]).some(x=>x.scope==='Vallina'))throw Error('Vallina non autorizzata');
+  const {importMode,...payload}=r;
+  let outcome='';
+  if(importMode==='complete_missing'){
+   outcome=await completeMyBriefing(payload,account);
+  }else{
+   if(importMode!==undefined)throw Error('Modalità importazione non valida');
+   await api('/rest/v1/briefings?on_conflict=owner_id,report_date','POST',{owner_id:account.user.id,report_date:r.date,payload,updated_at:new Date().toISOString()});
+  }
+  if(session!==account)return;
+  await loadCloud();
+  if(session===account&&outcome)$('cloudStatus').textContent=outcome;
+ }catch(err){$('cloudStatus').textContent=err.message}
+ finally{e.target.value=''}
+};
 $('healthTest').onclick=async()=>{if(!session)return;const current=session;const b=$('healthTest');b.disabled=true;$('healthStatus').textContent='Test in corso…';try{const result=await api('/functions/v1/cockpit-health','POST',{});if(session===current)$('healthStatus').textContent=result?.ok===true?'Groq: collegamento verificato (test sintetico)':'Groq: test non riuscito';}catch(e){if(session===current)$('healthStatus').textContent='Test non riuscito: '+e.message;}finally{b.disabled=false;}};
 async function syncAll(){if(!session||taskBusy||calendarBusy||googleBusy||icloudBusy)return;await Promise.allSettled([syncTasks(),syncCalendar(),syncGoogle(),syncIcloud()]);}
 function unifiedAgenda(date=romeDate(), sources=[liveCalendar,liveGoogle,liveIcloud,liveTasks], fallback=report){
