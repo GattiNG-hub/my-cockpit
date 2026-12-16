@@ -651,12 +651,40 @@ function renderBrief(){
  if(!reports.length)msg(archive,'Nessuna edizione salvata.');
  for(const q of reports)btn(date(q.date),()=>{report=q;render();window.scrollTo(0,0)},archive).setAttribute('aria-pressed',String(q===report));
 }
+function briefingCoverage16(r){
+ const names={ok:'Verificata',partial:'Parziale',no_update:'Verificata, nessuna novità',not_checked:'Non verificata'};
+ const itemCount=x=>Array.isArray(x)?x.filter(y=>y&&(y.title||y.description||typeof y==='string')).length:0;
+ const nativeTrend=(local)=>{const w=r?.watch||{},keys=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'];return keys.some(k=>itemCount(w[k]?.items)>0);};
+ const rows=editorialGroups.flatMap(([section,items])=>items.map(([key,label])=>{
+  const b=r?.editorial?.[key], count=itemCount(b?.items);
+  const old=itemCount(r?.[key])||((key==='trend-it'||key==='trend-world')&&nativeTrend(key==='trend-it')?1:0);
+  let state=names[b?.state]||'Non verificata';
+  if(b?.state==='ok'&&!count)state='Dichiarata verificata, senza contenuti';
+  if(!b&&old)state='Contenuti presenti nel feed';
+  if(!b&&['politics','chronicle'].includes(key)&&itemCount(r?.news))state='Rassegna Italia presente; rubrica non distinta';
+  return [(section==='Trend'?'Trend · ':'')+label,state+(count?' · '+count+(count===1?' voce':' voci'):'')];
+ }));
+ const nis=r?.watch, nisCount=['ac','ni','ob','eu','enisa'].filter(k=>nis?.[k]?.ok===true).length;
+ rows.push(['NIS2 Italia',nisCount?nisCount+'/5 fonti riportate nell’edizione':'Fonti non verificate']);
+ return rows;
+}
 function renderDebug(){
  if(!session)return;
  const box=contentCard('Diagnostica'), d=el('details');d.className='diagnostics';d.open=debugOpen;d.append(el('summary','Stato delle fonti e strumenti di verifica'));box.append(d);
  d.ontoggle=()=>{debugOpen=d.open;};
  msg(d,'Aggiornamenti server: 05:55 e 13:00 · Vallina esclusa');
  if(snapshotAt)msg(d,'Ultima istantanea server: '+snapshotAt);if(snapshotError)msg(d,snapshotError);
+ const edition=reports.find(x=>x.date===romeDate());
+ const coverage=el('details');coverage.className='diagnostic-line';coverage.append(el('summary','Copertura dell’edizione di oggi'));d.append(coverage);
+ if(!edition)msg(coverage,'Nessuna edizione salvata per oggi.');
+ else{
+  const time=at=>typeof at==='string'&&Number.isFinite(Date.parse(at))?new Date(at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'ora non registrata';
+  msg(coverage,'Rassegna: '+time(edition.feedAt)+' · Trend: '+time(edition.trendAt||(edition.watch&&(trends16(edition.watch,true).length||trends16(edition.watch,false).length)?edition.watchAt:null))+' · NIS2: '+time(edition.watchAt));
+  for(const [label,state] of briefingCoverage16(edition))msg(coverage,label+': '+state);
+  const today=new Set((edition.outfitRenders||[]).filter(x=>x?.date===edition.date&&validOutfitRender(x.image)).map(x=>x.kind||'worn'));
+  msg(coverage,'Outfit: '+(Array.isArray(edition.outfits)&&edition.outfits.length?time(edition.outfitCreatedAt)+(edition.outfitManual?' · personalizzato':''):'non salvato')+' · '+(today.has('worn')?'rendering salvato':'rendering non salvato')+' · '+(today.has('details')?'foto dei capi salvate':'foto dei capi non salvate'));
+  msg(coverage,'Questi orari indicano i dati presenti, non dimostrano l’esecuzione di un aggiornamento automatico.');
+ }
  const toolbar=el('div');toolbar.className='toolbar';
  btn(busySources()?'Aggiornamento in corso…':'Sincronizza tutte',syncAll,toolbar).disabled=busySources();
  d.append(toolbar);
