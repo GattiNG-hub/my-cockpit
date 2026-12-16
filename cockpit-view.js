@@ -297,7 +297,22 @@ function renderChanges(){
  fold(more,previous?'Senza confronto':'Altre voci',previous?unknown:unknown.slice(3));
 
 }
+let keepWeatherOpen=false;
 const wardrobeState=new WeakMap();
+function photoChoices(r,looks){
+ const list=looks.slice(),day=r.date;
+ if(!day||outfitRenderUrl(r,day,list[0]?.description)&&outfitRenderUrl(r,day,list[0]?.description,'details'))return list;
+ for(const row of [r,...reports.filter(x=>x.date===addDays(day,-1))]){
+  for(const x of row.outfitRenders||[]){
+   const text=x?.description?.trim();
+   if(x?.date!==day||!text||!outfitRenderUrl(r,day,text)||!outfitRenderUrl(r,day,text,'details'))continue;
+   const i=list.findIndex(y=>y.description?.trim()===text);
+   const item=i<0?{title:'Look con foto',description:text,photoBackup:true}:list.splice(i,1)[0];
+   return [item,...list];
+  }
+ }
+ return list;
+}
 function wardrobeParts(text){
  const parts=[[],[]],seen=new Set();
  const rules=[
@@ -387,12 +402,12 @@ function drawOutfitBands(host,text){
 function renderWardrobe(){
  const original=report===demo?[]:(report.outfits||[]).filter(Boolean);
  const rot=original.length&&session&&report.date===romeDate()&&report.outfitCreatedAt&&!report.outfitManual?rotate16(report.date,original):null;
- const list=rot?rot.looks:original;
+ const list=photoChoices(report,rot?rot.looks:original);
  const checks=report===demo?[]:report.outfitChecklist||[];
  const box=contentCard('Outfit a strati');
  if(!list.length){msg(box,'Outfit non disponibile.');rows(contentCard('Checklist abbigliamento'),checks);return;}
  if(!wardrobeState.has(report))wardrobeState.set(report,{index:0,checked:new Set()});
- const state=wardrobeState.get(report);
+ const state=wardrobeState.get(report);if(state.index>=list.length)state.index=0;
  const wrap=el('div');wrap.className='lookbook';box.append(wrap);
  const tabs=el('div');tabs.className='look-tabs';wrap.append(tabs);
  const panel=el('div');wrap.append(panel);
@@ -400,10 +415,12 @@ function renderWardrobe(){
   panel.replaceChildren();
   [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.index)));
   const x=list[state.index],text=String(x.description||x.title||x);
+  if(x.photoBackup)msg(panel,'Look fotografico salvato per il '+report.date.split('-').reverse().join('/')+'.');
   appendOutfitRender(panel,report,report.date,text);
   appendGarmentDetails(panel,report,report.date,text);
   drawOutfitBands(panel,text);
   safeLink(panel,x);
+  if(x.photoBackup)return;
   if(rot)wearControls16(panel,rot,report.date,text);
   else if(report.outfitManual)msg(panel,'Look personalizzato per oggi');
   const todo=el('div');todo.className='look-check';
@@ -542,6 +559,8 @@ function renderBrief(){
  weatherIcon.style.setProperty('--sky','url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="'+path+'" stroke="#175470" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>')+'")');
  forecast.append(weatherIcon,left);
  const weather=group(host,forecast,'bm-card bm-weather');
+ if(live&&session)weather.open=keepWeatherOpen;
+ weather.ontoggle=()=>{if(weather.isConnected&&live&&session)keepWeatherOpen=weather.open};
  if(live){
   if(w){const grid=div('bm-periods');for(const p of w.periods){
    const tile=div('');tile.append(el('small',p.name),el('strong',p.min+'° – '+p.max+'°'),el('span','Pioggia '+p.rain+'%'));
