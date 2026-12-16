@@ -307,8 +307,9 @@ function photoChoices(r,looks){
    const text=x?.description?.trim();
    if(x?.date!==day||!text||!outfitRenderUrl(r,day,text)||!outfitRenderUrl(r,day,text,'details'))continue;
    const i=list.findIndex(y=>y.description?.trim()===text);
-   const item=i<0?{title:'Look con foto',description:text,photoBackup:true}:list.splice(i,1)[0];
-   return [item,...list];
+   if(i>=0)return list;
+   const item={title:'Look con foto',description:text,photoBackup:true};
+   return [...list,item];
   }
  }
  return list;
@@ -362,80 +363,92 @@ function proposalFor(day,created,prior){
  const i=options.indexOf(last);
  return {description:options[(i+1)%options.length]||choices[0],title:'Nuova proposta',at:created.outfitCreatedAt,checklist:created.outfitChecklist};
 }
-function clothPhoto(name){
+const wardrobeSheets=new Map();
+function clearWardrobeSheets(){
+ for(const job of wardrobeSheets.values())job.then(url=>URL.revokeObjectURL(url)).catch(()=>{});
+ wardrobeSheets.clear();
+}
+function wardrobeSheet(i){
+ const owner=session?.user?.id;
+ if(!owner)return Promise.reject(Error());
+ const key=owner+'/'+i;
+ if(!wardrobeSheets.has(key)){
+  const request=(async()=>{
+   const {data,error}=await auth.getSession();
+   if(error||data.session?.user?.id!==owner)throw Error();
+   const res=await fetch(endpoint+'/storage/v1/object/authenticated/cockpit-guardaroba/catalogo-'+i+'.jpg',{headers:{apikey:publicKey,Authorization:'Bearer '+data.session.access_token},cache:'no-store'});
+   if(!res.ok||session?.user?.id!==owner)throw Error();
+   const blob=await res.blob();
+   if(!blob.type.startsWith('image/')||session?.user?.id!==owner)throw Error();
+   const url=URL.createObjectURL(blob),probe=new Image();probe.src=url;
+   try{await probe.decode()}catch(e){URL.revokeObjectURL(url);throw e}
+   return url;
+  })();
+  wardrobeSheets.set(key,request);
+  request.catch(()=>{if(wardrobeSheets.get(key)===request)wardrobeSheets.delete(key)});
+ }
+ return wardrobeSheets.get(key);
+}
+const catalogueNames=[
+ 'chino navy|chino blu navy','chino beige|chino beige sabbia|chino sabbia','chino blu medio','chino tortora','chino grigio antracite|chino antracite','jeans blu medio|jeans blu','pantaloni di velluto beige|velluto beige','pantaloni di velluto marrone|velluto marrone',
+ 'camicia bianca','camicia azzurra|camicia oxford azzurra','camicia a righe azzurre|camicia righe azzurre','camicia denim azzurra','camicia di flanella grigio chiaro|camicia flanella grigio chiaro','polo nera leggera|polo nera','polo cammello|polo cammello leggera','polo panna',
+ 'blazer grigio chiaro','blazer navy|blazer blu navy','dolcevita marrone cioccolato|dolcevita cioccolato','girocollo navy|maglia blu navy','girocollo nero','felpa nera con cappuccio','t-shirt bianca','t-shirt nera',
+ 'stringate marroni|scarpe marroni','mocassini testa di moro','mocassini neri','chelsea marroni','sneaker bianche|sneakers bianche','cintura marrone','calzini in merino','calzini blu navy in merino',
+ 'cappotto blu navy|cappotto navy|cappotto','parka navy impermeabile|parka impermeabile|parka','sciarpa tortora|sciarpa','berretto in lana grigio scuro|berretto','trench beige','maglia blu','parka navy imbottito','blazer blu',
+ 'clarks marroni stringate in pelle liscia|clarks marroni','chino blu','guanti','ombrello','occhiali da sole','borraccia','mezza zip','girocollo marrone scuro'
+];
+const catalogId=name=>catalogueNames.findIndex(s=>s.split('|').includes(String(name).trim().toLowerCase().replace(/\s+/g,' ')));
+const studioLooks=[
+ [0,8,16,24],[1,13,26],[2,9,17,24],[3,18,27],[5,10,28],[5,21,28],[1,19,22,28],
+ [0,18,16,27],[3,8,17,25],[4,19,22,27],[0,14,17,25],[5,12,28],[1,20,23,28],[5,13,28],
+ [6,19,22,27],[2,14,16,25],[7,9,17,24],[1,13,16,26],[5,11,28],[2,12,27],[5,19,22,28],
+ [32,34,35,4,19,22,27],[32,34,35,9,37,41,40],[33,34,9,37,41,40],[33,34,14,17,0,27],[39,8,3,40],[32,34,35,8,39,3,40]
+];
+function studioMatch(parts){
+ const key=ids=>ids.slice().sort((a,b)=>a-b).join('.');
+ const ids=parts.map(catalogId).filter(i=>![29,30,31,42,43,44,45].includes(i));
+ const match=values=>studioLooks.findIndex(a=>key(a)===key(values));
+ const full=match(ids);
+ if(full>=0)return {index:full,indoor:false};
+ const body=ids.filter(i=>![32,33,34,35,36,38].includes(i));
+ return {index:match(body),indoor:true};
+}
+function catalogueTile(label,index,model=false,onFail){
+ const tile=el('div');tile.className=model?'studio-model':'cloth-tile';
+ tile.setAttribute('role','img');tile.setAttribute('aria-label',label);
+ const grid=model?3:4,cell=index%(grid*grid);
+ tile.style.backgroundSize=grid*100+'% '+grid*100+'%';
+ tile.style.backgroundPosition=(cell%grid)*100/(grid-1)+'% '+Math.floor(cell/grid)*100/(grid-1)+'%';
+ tile.textContent='…';
+ wardrobeSheet((model?0:3)+Math.floor(index/(grid*grid))).then(url=>{
+  tile.style.backgroundImage='url("'+url+'")';tile.textContent='';
+ }).catch(()=>{tile.textContent='Immagine non disponibile';if(onFail)onFail()});
+ return tile;
+}
+function clothTile(name){
+ const id=catalogId(name);
+ if(id>=0)return catalogueTile(name,id);
+ const tile=el('div');tile.className='cloth-tile';
  for(const r of reports)for(const x of r.outfitRenders||[]){
   if(x.kind!=='details'||!validOutfitRender(x.image))continue;
   const labels=singleGarments(x.description),index=labels.findIndex(l=>l.toLowerCase()===name.toLowerCase());
-  if(index>=0&&labels.length<=9)return {src:x.image,index};
+  if(index>=0&&labels.length<=9){tile.style.backgroundImage='url("'+x.image+'")';tile.style.backgroundSize='300% 300%';tile.style.backgroundPosition=index%3*50+'% '+Math.floor(index/3)*50+'%';return tile}
  }
-}
-function clothColor(name){
- const n=name.toLowerCase();
- const palette=[[/antracite|grigio scuro/,'#41474c'],[/ner/,'#252629'],[/navy|blu scuro/,'#223652'],[/azzurr/,'#93b7d6'],[/denim|jeans|blu medio/,'#516e8b'],[/blu/,'#324d72'],[/tortora/,'#aa9783'],[/beige|sabbia/,'#d7c1a0'],[/panna/,'#ede3ca'],[/bianc/,'#faf9f4'],[/cammello/,'#bd8b5a'],[/marron|moro|cioccolato/,'#65412e'],[/grigio/,'#a4a8aa']];
- const color=palette.find(([re])=>re.test(n))?.[1]||'#455362';
- return color;
-}
-function clothDrawing(name){
- const color=clothColor(name),n=name.toLowerCase();
- let shape='',line='',detail='';
- if(/chino|pantalon|jeans/.test(n)){
- shape='M27 8H73L80 108L58 110L50 40L42 110L20 108Z';line='M27 16H73M28 34L40 17M72 34L60 17M50 16V35M21 103L42 105M58 105L79 103M38 40L32 98M62 40L68 98';
- }else if(/scarpe|clarks|mocass|chelsea|stringate|sneaker/.test(n)){
- shape='M14 85Q6 77 17 61L27 32Q39 23 48 36L40 73Q32 95 14 85ZM86 85Q94 77 83 61L73 32Q61 23 52 36L60 73Q68 95 86 85Z';line='M24 43Q33 59 44 43M56 43Q67 59 76 43M17 65L40 71M83 65L60 71';if(!/mocass|chelsea/.test(n))line+='M22 51L42 56M20 56L41 61M78 51L58 56M80 56L59 61';
- }else if(/calzin/.test(n)){
- shape='M26 20H45V78L22 94Q7 98 9 84L26 67ZM56 20H75V78L52 94Q37 98 39 84L56 67Z';line='M26 31H45M56 31H75M26 67L45 78M56 67L75 78';
- }else if(/cintura/.test(n)){
- shape='M12 52Q12 28 50 28Q88 28 88 52V69Q88 88 50 88Q12 88 12 69ZM21 51Q50 68 79 51Q79 36 50 36Q21 36 21 51Z';detail='<rect x="38" y="58" width="27" height="24" rx="3" fill="none" stroke="#cfb88f" stroke-width="4"/>';
- }else if(/sciarpa/.test(n)){
- shape='M18 28L57 13L86 39L67 56L78 94L52 101L44 65L35 97L12 89L28 50Z';line='M28 50L60 30M44 65L67 56M18 28L44 65M55 92L75 86M15 81L37 89';
- }else if(/berretto|cappello/.test(n)){
- shape='M16 73Q12 22 50 22Q88 22 84 73L88 87H12Z';line='M16 66H84M30 63Q28 32 48 23M70 63Q72 32 52 23M50 23V63';
- }else{
- const jacket=/blazer|parka|cappotto|trench|cardigan/.test(n),end=/cappotto|trench/.test(n)?108:91;
- shape='M35 14L18 22L4 84L17 89L27 51L24 '+end+'H76L73 51L83 89L96 84L82 22L65 14Q50 26 35 14Z';
- line='M18 22L27 51M82 22L73 51M26 '+(end-6)+'H74M6 78L18 82M82 82L94 78';
- if(jacket){line+='M35 14L50 58L65 14M35 14L29 32L39 35L33 39L50 58L67 39L61 35L71 32L65 14M50 58V'+end+'M30 66L43 62M57 62L70 66';detail='<path d="M35 14L50 58L65 14Q50 22 35 14" fill="#ebe8df"/>'}
- else if(/camicia|polo/.test(n))line+='M35 14L40 34L50 23L60 34L65 14M50 23V'+(/polo/.test(n)?43:end);
- else line+='M33 16Q50 43 67 16';
- if(/dolcevita/.test(n))detail='<rect x="36" y="7" width="28" height="18" rx="4" fill="url(#c)"/>';
- if(/parka|imbottito/.test(n))line+='M26 56H74M26 72H74M26 43H74';
- }
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 118"><defs><linearGradient id="c"><stop stop-color="'+color+'"/><stop offset=".45" stop-color="'+color+'"/><stop offset="1" stop-color="'+color+'"/></linearGradient><linearGradient id="s"><stop stop-opacity=".28"/><stop offset=".26" stop-color="white" stop-opacity=".12"/><stop offset=".52" stop-opacity=".08"/><stop offset=".75" stop-color="white" stop-opacity=".09"/><stop offset="1" stop-opacity=".28"/></linearGradient></defs><path fill-rule="evenodd" d="'+shape+'" fill="url(#c)" stroke="#0003"/><path fill-rule="evenodd" d="'+shape+'" fill="url(#s)"/>'+detail+'<path d="'+line+'" fill="none" stroke="#0005" stroke-width="1.25"/><path d="'+line+'" transform="translate(0 1)" fill="none" stroke="#fff4" stroke-width=".75"/></svg>';
- return 'data:image/svg+xml,'+encodeURIComponent(svg);
-}
-function clothTile(name){
- const tile=el('div'),photo=clothPhoto(name);tile.className='cloth-tile';tile.role='img';tile.setAttribute('aria-label',name);
- if(photo){tile.style.backgroundImage='url("'+photo.src+'")';tile.style.backgroundSize='300% 300%';tile.style.backgroundPosition=photo.index%3*50+'% '+Math.floor(photo.index/3)*50+'%'}
- else{const image=el('img');image.alt=name;image.src=clothDrawing(name);tile.append(image)}
- return tile;
+ tile.textContent='Foto da aggiungere';return tile;
 }
 function drawBoard(host,text){
- const parts=singleGarments(text),find=re=>parts.find(p=>re.test(p))||'';
- const shell=find(/parka|cappotto|trench/i),mid=find(/blazer|maglia|girocollo|dolcevita|felpa|cardigan/i),shirt=find(/camicia|polo|t-shirt/i);
- const trousers=find(/pantalon|chino|jeans/i),shoes=find(/clarks|scarpe|stringate|chelsea|sneaker|mocass/i);
- const scarf=find(/sciarpa/i),hat=find(/berretto|cappello/i),belt=find(/cintura/i);
- const coat=shell||mid||shirt,inner=mid||shirt||coat;
- const path=(d,c)=>'<path d="'+d+'" fill="'+c+'" stroke="#0002" stroke-width=".8"/>';
- const seam=d=>'<path d="'+d+'" stroke="#0004" stroke-width="1.4" fill="none"/>';
- const fabric=(d,name)=>path(d,clothColor(name))+path(d,'url(#shine)');
- const mirror=piece=>piece+'<g transform="translate(300 0) scale(-1 1)">'+piece+'</g>';
- let art='<ellipse cx="150" cy="493" rx="98" ry="9" fill="#53483e24"/>';
- if(shoes)art+=mirror(fabric('M99 453L131 454L134 481Q125 494 77 487Q68 478 86 471Z',shoes)+seam('M79 483Q102 488 133 478M96 466L114 470M93 470L110 474'));
- if(trousers)art+=mirror(fabric('M102 233H150V284L142 335L133 463L95 461L99 350L94 306Z',trousers)+seam('M117 268L113 356L118 366L111 451M96 453L133 455M99 345L117 350M105 260L126 241'));
- if(belt)art+=fabric('M101 230H199V245H101Z',belt)+path('M140 230H160V245H140Z','#b69a68');
- art+=fabric('M123 95Q150 113 177 95L202 124L193 232H107L98 124Z',inner);
- if(shirt)art+=fabric('M125 97L150 137L175 97L162 90L150 104L138 90Z',shirt)+seam('M126 94L133 118L150 105L167 118L174 94');
- if(/camicia|polo/i.test(inner))art+=seam('M150 123V230');
- const hem=/trench|cappotto/i.test(coat)?315:/parka/i.test(coat)?285:257;
- const open=!!shell||/blazer|cardigan/i.test(coat);
- art+=mirror(fabric('M123 94L86 109Q76 114 72 149L55 256L81 260L103 164L95 '+hem+'L'+(open?'133':'150')+' '+hem+'L'+(open?'132 155':'150 133')+'Z',coat)+seam('M86 113L103 164M58 245L83 249M102 218L122 206M75 186L88 191'));
- if(open)art+=mirror(fabric('M123 89L104 121L116 128L106 134L134 192L133 139Z',coat)+seam('M99 '+(hem-9)+'H132'));
- if(/parka/i.test(coat))art+=mirror(seam('M81 148L102 152H130M102 177H130M100 202H130M99 233H130M98 260H130'));
- if(scarf)art+=fabric('M119 88Q151 106 180 89L182 111L164 124L176 197L155 201L146 133L128 175L111 169L132 119L115 108Z',scarf)+seam('M118 103L163 124M131 119L177 100M154 193L174 190');
- if(hat)art+=fabric('M118 68Q117 26 150 26Q183 26 182 68Z',hat)+seam('M118 56H182M135 54Q135 34 150 27M165 54Q165 34 150 27');
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 520"><defs><linearGradient id="shine"><stop stop-opacity=".24"/><stop offset=".26" stop-color="white" stop-opacity=".15"/><stop offset=".47" stop-opacity=".14"/><stop offset=".8" stop-color="white" stop-opacity=".07"/><stop offset="1" stop-opacity=".26"/></linearGradient></defs>'+art+'</svg>';
- const fig=el('figure'),img=el('img');fig.className='proposal-board';img.alt='Rendering illustrato · '+text;img.src='data:image/svg+xml,'+encodeURIComponent(svg);
- fig.append(img,el('figcaption','Rendering illustrato · colori e proporzioni indicativi'));host.append(fig);
+ const parts=singleGarments(text),match=studioMatch(parts);
+ const fig=el('figure');fig.className='proposal-board';
+ const flat=()=>{
+  const mosaic=el('div');mosaic.className='photo-mosaic';
+  for(const name of parts)mosaic.append(clothTile(name));
+  fig.replaceChildren(mosaic,el('figcaption','Composizione fotografica · immagini indicative'));
+ };
+ if(match.index>=0){
+ const model=catalogueTile('Look '+(match.indoor?'da interno':'completo')+' · '+text,match.index,true,flat);
+ fig.append(model,el('figcaption',match.indoor?'Look da interno · capispalla e accessori qui sotto':'Look indossato · rendering fotografico indicativo'));
+ }else flat();
+ host.append(fig);
 }
 function drawSingles(host,parts){
  const section=el('section'),grid=el('div');section.className='outfit-details';grid.className='outfit-detail-grid';section.append(el('h4','Capi e accessori'));
