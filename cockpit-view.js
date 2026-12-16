@@ -1183,13 +1183,64 @@ function nis16(box,r){
 
 let rainMode=false;
 const fitLabels=[
-'Chino|Blu navy','Chino|Beige sabbia','Chino|Blu medio','Chino|Tortora','Chino|Antracite','Jeans|Blu medio','Pantaloni|Velluto beige','Pantaloni|Velluto marrone',
-'Camicia|Bianca','Camicia|Azzurra','Camicia|Righe azzurre','Camicia|Denim azzurro','Camicia|Flanella grigia','Polo|Nera leggera','Polo|Cammello','Polo|Panna',
-'Blazer|Grigio chiaro','Blazer|Blu navy','Dolcevita|Cioccolato','Girocollo|Blu navy','Girocollo|Nero','Felpa|Nera con cappuccio','T-shirt|Bianca','T-shirt|Nera',
-'Stringate|Marroni','Mocassini|Testa di moro','Mocassini|Neri','Chelsea|Marroni','Sneaker|Bianche','Cintura|Marrone','Calzini|Lana merino','Calzini|Merino navy',
-'Cappotto|Blu navy','Parka|Navy impermeabile','Sciarpa|Tortora','Berretto|Lana grigio scuro','Trench|Beige','Maglia|Blu girocollo','Parka|Navy imbottito','Blazer|Blu',
-'Clarks|Pelle marrone liscia','Chino|Blu','Guanti|Neri','Ombrello|Pieghevole nero','Occhiali|Da sole','Borraccia|Metallo','Maglia|Mezza zip navy','Girocollo|Marrone scuro'
+ "Pantaloni|Blu navy||Chino",
+ "Pantaloni|Beige sabbia||Chino",
+ "Pantaloni|Blu medio||Chino",
+ "Pantaloni|Tortora||Chino",
+ "Pantaloni|Antracite||Chino",
+ "Jeans|Blu medio|Denim|Cinque tasche",
+ "Pantaloni|Beige|Velluto a coste|Tasche oblique",
+ "Pantaloni|Marrone|Velluto a coste|Tasche oblique",
+ "Camicia|Bianco||Collo button-down",
+ "Camicia|Azzurro||Collo button-down",
+ "Camicia|Bianco e azzurro||Righe verticali",
+ "Camicia|Azzurro|Denim|Collo a punta",
+ "Camicia|Grigio chiaro|Flanella|Collo a punta",
+ "Polo|Nero||Leggera con colletto",
+ "Polo|Cammello||Con colletto",
+ "Polo|Panna||Con colletto",
+ "Giacca|Grigio chiaro||Blazer con revers",
+ "Giacca|Blu navy||Blazer con revers",
+ "Maglia|Marrone cioccolato||Dolcevita",
+ "Maglia|Blu navy||Girocollo",
+ "Maglia|Nero||Girocollo",
+ "Felpa|Nero||Con cappuccio",
+ "T-shirt|Bianco||Girocollo",
+ "T-shirt|Nero||Girocollo",
+ "Scarpe|Marrone||Stringate",
+ "Scarpe|Testa di moro||Mocassini",
+ "Scarpe|Nero||Mocassini",
+ "Stivaletti|Marrone||Chelsea",
+ "Sneaker|Bianco||Basse con lacci",
+ "Cintura|Marrone||Fibbia rettangolare",
+ "Calzini|Grigio scuro|Lana merino|A coste",
+ "Calzini|Blu navy|Lana merino|A coste",
+ "Cappotto|Blu navy||Doppiopetto",
+ "Parka|Blu navy||Impermeabile con cappuccio",
+ "Sciarpa|Tortora||Con frange",
+ "Berretto|Grigio scuro|Lana|A coste con risvolto",
+ "Trench|Beige||Doppiopetto",
+ "Maglia|Blu||Girocollo",
+ "Parka|Blu navy||Imbottito con cappuccio",
+ "Giacca|Blu||Blazer con revers",
+ "Scarpe|Marrone|Pelle liscia|Clarks stringate",
+ "Pantaloni|Blu||Chino",
+ "Guanti|Nero||Con polsino",
+ "Ombrello|Nero||Pieghevole",
+ "Occhiali|Nero||Da sole",
+ "Borraccia|Argento|Metallo|Tappo a vite",
+ "Maglia|Blu navy||Mezza zip",
+ "Maglia|Marrone scuro||Girocollo"
 ];
+function fitCaption(parent,name){
+ const [type,color,material,model]=(fitLabels[catalogId(name)]||name).split('|');
+ const caption=el('span');caption.className='fitCaption';
+ caption.append(el('strong',type));
+ for(const [label,value] of [['Colore',color],['Materiale',material],['Modello',model]]){
+ const line=el('span');line.append(el('b',label+' '),el('span',value||'Da verificare'));caption.append(line);
+ }
+ parent.append(clothTile(name),caption);
+}
 function rainOptions(source,main,off){
  const orig=source.outfits?.[0]||{},cold=/sciarpa|berretto/i.test(orig.description);
  const formal=/lavoro/i.test(orig.title);
@@ -1256,8 +1307,7 @@ async function fitting(cached){
  grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions);
  if(studioMatch(parts).index>=0||outfitRenderUrl(source,day,text))appendOutfitRender(hero,source,day,text);
  else grid.classList.add('large');
- function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;b.setAttribute('aria-label',name);const [type,spec]=(fitLabels[catalogId(name)]||name).split('|');
- b.append(clothTile(name),el('strong',type),el('small',spec||''));return b}
+ function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;fitCaption(b,name);return b}
  const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
  function picker(name,index){
  const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
@@ -1267,7 +1317,7 @@ async function fitting(cached){
  const replace=j=>parts.map((n,k)=>k===index?catalogueNames[j].split('|')[0]:n).join(', ');
  for(const j of choices.filter(j=>j!==id&&!off.includes(j)&&!parts.some(p=>catalogId(p)===j))){
  tile(list,catalogueNames[j].split('|')[0],()=>{dialog.close();change(replace(j))})}
- if(rain&&[33,43].includes(id)){dialog.append(clothTile(name),el('p',fitLabels[id].replace('|',' · ')))}else if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
+ if(rain&&[33,43].includes(id)){fitCaption(dialog,name)}else if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
  const next=choices.find(j=>!off.includes(j)&&!parts.some(p=>catalogId(p)===j));
  dialog.close();change(next==null?parts.filter(p=>p!==name).join(', '):replace(next),[...off,id])
  },dialog).disabled=choices.length>0&&!list.children.length}
