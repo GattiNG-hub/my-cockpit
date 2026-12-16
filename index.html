@@ -60,6 +60,7 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 .bm .weather-symbol{font-size:0}
 .bm .weather-symbol:before{content:'';width:70%;height:70%;background:center/contain no-repeat;background-image:var(--sky)}
 </style><style>
+.outfit-photo{margin:12px 0;max-width:560px}.outfit-photo img{width:100%;height:auto;display:block;border-radius:12px;background:#eeeae4}.outfit-photo figcaption{font-size:.77rem;line-height:1.4;color:var(--muted,#504944);margin-top:5px}.lookbook .look-band{display:block}
 .garment-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px;align-content:center;min-width:0}
 .garment-grid .garment-plate{display:block;width:100%;height:auto;max-height:132px}
 .garment-grid.garment-compact{display:flex;gap:4px;flex-shrink:0;margin-inline-start:auto}
@@ -69,9 +70,9 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <header class="top"><div class="bar"><span class="brand">My Cockpit</span><nav class="main-nav" id="nav" aria-label="Navigazione principale"></nav><div class="bar-actions"><button class="bar-action" id="settings">Impostazioni</button><button class="bar-action" id="theme" aria-label="Cambia tema">◐</button></div></div></header>
 <main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><button hidden id="refreshToday">Aggiorna tutto</button></header><div hidden role="status" id="refreshNote"></div>
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
-<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
+<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" data-lookbook-import="add_outfit_renders" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=garment-plates-20261216"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=private-lookbook-20261216"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -327,12 +328,33 @@ function mergeMissingBriefing(current,incoming){
  }
  return next;
 }
-async function completeMyBriefing(incoming,account,manualOutfit=false){
+function validOutfitRender(image){
+ return typeof image==='string'&&image.length<=200000&&/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(image);
+}
+function mergeOutfitRenders(current,incoming){
+ const previous=Array.isArray(current.outfitRenders)?current.outfitRenders:[];
+ const added=incoming.outfitRenders.filter(x=>!previous.some(y=>y?.date===x.date&&y?.description===x.description));
+ if(previous.length+added.length>8)throw Error('Troppe immagini per questa edizione');
+ return added.length?{...current,outfitRenders:[...previous,...added]}:current;
+}
+async function completeMyBriefing(incoming,account,manualOutfit=false,onlyRenders=false){
+ if(onlyRenders){
+  if(incoming.date!==romeDate()||!Array.isArray(incoming.outfitRenders)||incoming.outfitRenders.length<1||incoming.outfitRenders.length>4)throw Error('Rendering outfit non validi');
+  const tomorrow=addDays(incoming.date,1),seen=new Set();
+  const outfitRenders=incoming.outfitRenders.map(x=>{
+   if(!plainObject(x)||![incoming.date,tomorrow].includes(x.date)||typeof x.description!=='string'||!x.description.trim()||x.description.length>1000||!validOutfitRender(x.image))throw Error('Rendering outfit non valido');
+   const description=x.description.trim(),key=x.date+'|'+description;
+   if(seen.has(key))throw Error('Rendering outfit duplicato');
+   seen.add(key);return {date:x.date,description,image:x.image};
+  });
+  incoming={date:incoming.date,outfitRenders};
+ }
+ const success=onlyRenders?'Rendering outfit salvati':manualOutfit?'Outfit personalizzato salvato':null;
  if(manualOutfit){
   if(incoming.date!==romeDate()||!Array.isArray(incoming.outfits)||incoming.outfits.length!==1||!incoming.outfits.every(x=>typeof x.title==='string'&&x.title.trim()&&typeof x.description==='string'&&x.description.trim())||!Array.isArray(incoming.outfitChecklist)||!Number.isFinite(Date.parse(incoming.outfitCreatedAt)))throw Error('Correzione outfit non valida');
   incoming={date:incoming.date,outfits:incoming.outfits,outfitChecklist:incoming.outfitChecklist,outfitCreatedAt:incoming.outfitCreatedAt,outfitManual:true};
  }
- const merge=(existing)=>manualOutfit?{...existing,...incoming}:mergeMissingBriefing(existing,incoming);
+ const merge=(existing)=>onlyRenders?mergeOutfitRenders(existing,incoming):manualOutfit?{...existing,...incoming}:mergeMissingBriefing(existing,incoming);
  const owner=account.user.id;
  const base='/rest/v1/briefings?owner_id=eq.'+encodeURIComponent(owner)+'&report_date=eq.'+incoming.date;
  const read=()=>api(base+'&select=payload,updated_at');
@@ -344,18 +366,19 @@ async function completeMyBriefing(incoming,account,manualOutfit=false){
   if(!Array.isArray(rows)||rows.length>1)throw Error('Archivio non leggibile');
   const row=rows[0];
   if(!row){
+   if(onlyRenders)throw Error('Prima salva l’edizione di oggi');
    try{
     await api('/rest/v1/briefings','POST',{owner_id:owner,report_date:incoming.date,payload:incoming,updated_at:stamp()});current();
    }catch(e){if(!String(e.message).endsWith('(409)'))throw e;continue;}
   }else{
    if(!plainObject(row.payload)||typeof row.updated_at!=='string')throw Error('Edizione non valida');
    const merged=merge(row.payload);
-   if(JSON.stringify(merged)===JSON.stringify(row.payload))return manualOutfit?'Outfit personalizzato salvato':'Nessuna sezione mancante da aggiungere';
+   if(JSON.stringify(merged)===JSON.stringify(row.payload))return success||'Nessuna sezione mancante da aggiungere';
    const same='&updated_at=eq.'+encodeURIComponent(row.updated_at)+'&payload->>outfitCreatedAt='+guard('outfitCreatedAt',row.payload.outfitCreatedAt)+'&payload->>watchAt='+guard('watchAt',row.payload.watchAt);
    await api(base+same,'PATCH',{payload:merged,updated_at:stamp()});current();
   }
   const saved=(await read())?.[0]?.payload;current();
-  if(plainObject(saved)&&JSON.stringify(merge(saved))===JSON.stringify(saved))return manualOutfit?'Outfit personalizzato salvato':'Sezioni mancanti integrate · dati esistenti conservati';
+  if(plainObject(saved)&&JSON.stringify(merge(saved))===JSON.stringify(saved))return success||'Sezioni mancanti integrate · dati esistenti conservati';
  }
  throw Error('Edizione aggiornata contemporaneamente: riprova');
 }
@@ -372,6 +395,8 @@ $('file').onchange=async e=>{
   let outcome='';
   if(importMode==='complete_missing'){
    outcome=await completeMyBriefing(payload,account);
+  }else if(importMode==='add_outfit_renders'){
+   outcome=await completeMyBriefing(payload,account,false,true);
   }else if(importMode==='replace_today_outfit'){
    outcome=await completeMyBriefing(payload,account,true);
   }else{

@@ -316,59 +316,36 @@ function wardrobeParts(text){
  if(seen.has(4))seen.delete(11);
  return {parts,ids:[...seen]};
 }
-const GARMENT_LINES={
- coat:['M36 15 26 19 14 29 6 65 21 70 29 47 27 88 71 88 69 47 77 70 92 65 83 29 72 19 62 15Z','M37 16 32 31 43 40 49 84 54 40 67 31 61 16 M49 40V86 M31 60H40 M59 60H68'],
- parka:['M34 22Q33 6 49 5Q65 6 64 22L74 26 84 33 93 66 78 71 70 50 72 84 26 84 28 50 20 71 5 66 14 33 24 26Z','M34 22Q48 37 64 22 M49 33V84 M29 45H69 M29 57H69 M31 70H67 M15 50 26 54 M70 54 83 50 M36 61V72 M62 61V72'],
- shirt:['M35 14 24 20 13 27 7 63 22 68 29 44 26 81Q49 87 73 81L70 44 77 68 92 63 85 27 74 20 63 14Z','M35 14 49 23 63 14 M35 14 36 31 49 23 62 31 63 14 M49 23V82 M55 39H66V50H55Z M8 58 22 63 M78 63 91 58'],
- knit:['M34 17 26 21 15 27 7 65 21 69 27 46 27 83 72 83 72 46 78 69 92 65 83 27 73 21 64 17Q49 30 34 17Z','M35 18Q49 42 64 18 M29 77H70 M9 59 22 63 M77 63 90 59'],
- polo:['M35 16 25 20 13 26 6 49 22 54 28 41 27 82 72 82 71 41 77 54 93 49 86 26 74 20 63 16Z','M35 16 49 23 63 16 M35 16 36 32 49 23 62 32 63 16 M48 24V44 M8 45 21 50 M78 50 92 45'],
- tee:['M35 17 25 21 13 27 6 49 22 55 27 42 26 82 73 82 72 42 77 55 93 49 85 27 74 21 63 17Q49 29 35 17Z','M34 18Q49 39 64 18 M27 77H72 M8 45 22 50 M77 50 91 45'],
- trousers:['M27 10H72L79 88 57 88 49 45 41 88 20 88Z','M26 18H73 M49 18V38 M30 21 39 30 M69 21 60 30 M33 32 31 83 M65 32 68 83 M21 83H42 M56 83H78'],
- shoes:['M9 65Q7 60 13 56L30 53 43 45 58 52 65 61 80 66Q92 69 91 78H12Q7 75 9 65ZM21 45 34 39 47 31 56 34 59 42 51 46 43 43 31 50Z','M10 72H91 M30 54 43 60 M41 52 49 57 M49 48 57 53 M28 45 39 41 M67 70H78'],
- boots:['M17 33 42 33 46 52 62 62Q78 69 87 69V79H17Z','M18 72H86 M26 35V61 M41 36 35 43 45 45 36 49 47 52 40 56 54 57'],
- scarf:['M25 14Q20 11 17 16L20 26Q33 41 53 40L46 82 61 83 72 45 79 82 92 78 83 34Q90 25 84 16L72 11Q66 27 51 27Q35 27 25 14Z','M22 22Q50 53 82 22 M49 75 47 85 M53 76 52 86 M58 77 57 86 M79 76 81 86 M85 75 87 84 M89 74 91 82'],
- cap:['M23 60Q23 24 49 21Q76 24 76 60L82 69Q80 80 49 80Q18 80 17 69Z','M23 60Q49 54 76 60 M19 68Q49 65 79 68 M34 56Q34 32 47 26 M64 56Q64 32 51 26 M43 56V33 M55 56V33'],
- hat:['M28 52 33 28Q35 17 49 21Q64 16 66 27L72 53Q94 59 94 67Q89 76 49 77Q8 76 5 67Q8 60 28 52Z','M28 51Q49 56 72 52 M30 45Q49 49 70 45 M7 68Q49 78 92 67'],
- socks:['M32 13H47V54L63 66Q68 75 59 82H47L30 70Q26 65 28 53ZM56 13H71V44L85 54Q89 61 83 68H75L56 55Z','M33 20H45 M33 25H45 M57 20H70 M57 25H70 M45 74 53 81 M74 59 80 67'],
- belt:['M12 45 72 45 72 61 12 61 6 53ZM72 42H92V64H72Z','M77 46H87V60H77Z M15 53H20 M24 53H29 M33 53H38 M43 53H49 M50 47V59 M84 53H91'],
- gloves:['M21 71 18 42Q17 36 22 36L29 50 29 25Q29 19 35 21L39 43 42 24Q45 20 49 25L50 44 54 30Q57 27 61 32L59 48 66 41Q74 37 75 44L66 59 63 73 62 84 24 84Z','M23 73H63 M29 78V83 M35 78V83 M42 78V83 M51 78V83 M58 78V83'],
- glasses:['M12 39Q27 34 41 41L45 47H54L58 41Q73 34 88 40L85 62Q82 71 68 70Q55 68 54 54H45Q44 68 30 70Q17 70 15 61Z','M11 43 5 39 M88 43 95 39 M22 48 34 44 M67 48 80 44'],
- generic:['M28 24Q34 15 47 21Q55 17 66 24L72 30 76 79 23 79 26 32Z','M28 30H70 M30 37H70 M29 69H71 M44 41H62V52H44Z']
-};
 function garmentKind(s){
  const order=[['parka',/parka|piumino|trapunt/],['coat',/cappott|blazer|giacc|trench|shearling/],['scarf',/sciarp|foulard/],['cap',/berrett|cuffi/],['hat',/borsalino|cappell/],['gloves',/guant/],['glasses',/occhiali/],['socks',/calzin/],['belt',/cintur/],['boots',/chelsea|stival|desert boot/],['shoes',/scarpe|stringat|sneaker|clarks|mocassin/],['trousers',/chino|pantalon|jeans|vellut/],['polo',/\bpolo\b/],['tee',/t[ -]?shirt|maglietta/],['shirt',/camici|flanell|denim/],['knit',/girocoll|dolcevit|maglia|maglion|cardigan|felpa|zip/]];
  return order.find(([,re])=>re.test(s))?.[0]||'generic';
-}
-function garmentColor(s,kind){
- const shades=[[/nero|neri|nera/,'#2d2b32'],[/antracit|grigi[oe] scur/,'#59616a'],[/grigi[oe] chiar|perla/,'#bdc5cc'],[/grigi/,'#939ca7'],[/tortora/,'#ad997e'],[/beige|sabbia|cammell/,'#c7a882'],[/panna|avorio|crema/,'#eee2cb'],[/bianc/,'#f8f6f1'],[/cioccolat|marron.*scur|testa di moro/,'#634337'],[/marron|cuoio/,'#8e5c40'],[/azzurr|denim/,'#6e94b4'],[/navy|blu scur/,'#31465d'],[/blu/,'#456680'],[/bordeaux|vinaccia/,'#793e4b'],[/verde|salvia/,'#6d8166']];
- return shades.find(([re])=>re.test(s))?.[1]||({shoes:'#815d4a',belt:'#815d4a',socks:'#42566a',scarf:'#b7a187',cap:'#59616a'}[kind]||'#718294');
 }
 function garmentGroups(text){
  const zones=[[],[]],seen=new Set();
  for(const x of String(text||'').split(/[,;\n]+|\s+[·•]\s+/).map(x=>x.trim()).filter(Boolean)){
   const s=x.toLowerCase();if(/^(niente|senza|no |evita|non )/.test(s)||seen.has(s))continue;
   const kind=garmentKind(s);
-  zones[['parka','coat','scarf','cap','hat','gloves','glasses'].includes(kind)?0:1].push({label:x,kind,color:garmentColor(s,kind)});seen.add(s);
+  zones[['parka','coat','scarf','cap','hat','gloves','glasses'].includes(kind)?0:1].push({label:x,kind});seen.add(s);
  }
  return zones;
 }
-function garmentPlate(piece){
- const make=(tag,attrs,children=[])=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));n.append(...children);return n};
- const [outline,seams]=GARMENT_LINES[piece.kind]||GARMENT_LINES.generic;
- const title=make('title',{});title.textContent=piece.label;
- return make('svg',{viewBox:'0 0 110 102',role:'img','aria-label':piece.label,class:'garment-plate'},[
-  title,make('rect',{x:1,y:1,width:108,height:100,rx:11,fill:'#fffaf3',stroke:'#e8dac7'}),
-  make('ellipse',{cx:54,cy:90,rx:27,ry:4,fill:'#d9c8b3',opacity:.43}),
-  make('g',{transform:'translate(6 2) scale(.99)',stroke:'#302e31','stroke-linecap':'round','stroke-linejoin':'round'},[
-   make('path',{d:outline,fill:piece.color,'stroke-width':1.45}),
-   make('path',{d:seams,fill:'none','stroke-width':1.25,opacity:.73}),
-  ]),
- ]);
+function outfitRenderUrl(r,day,text){
+ const label=String(text||'').trim();
+ const candidates=[r,...reports.filter(x=>x!==r&&x.date===addDays(day,-1))];
+ for(const row of candidates){
+  const found=arr(row?.outfitRenders).find(x=>x?.date===day&&x?.description===label);
+  if(validOutfitRender(found?.image))return found.image;
+ }
+ return '';
 }
-function garmentGallery(pieces,compact=false){
- const grid=el('div');grid.className=compact?'garment-grid garment-compact':'garment-grid';
- pieces.forEach(p=>grid.append(garmentPlate(p)));
- return grid;
+function appendOutfitRender(host,r,day,text){
+ const url=outfitRenderUrl(r,day,text);
+ if(!url){msg(host,'Rendering fotografico non disponibile per questo abbinamento.');return;}
+ const figure=el('figure');figure.className='outfit-photo';
+ const img=el('img');img.alt='Rendering del look: '+text;img.decoding='async';img.loading='lazy';
+ const caption=el('figcaption','Rendering indicativo · vista d’insieme dell’outfit');
+ img.addEventListener('error',()=>figure.replaceWith(el('p','Rendering fotografico non caricabile.')));
+ img.src=url;figure.append(img,caption);host.append(figure);
 }
 function drawOutfitBands(host,text){
  const pieces=garmentGroups(text);
@@ -377,7 +354,7 @@ function drawOutfitBands(host,text){
   const band=el('div');band.className='look-band';
   const copy=el('div');copy.append(el('h4',i?'02   Al chiuso':'01   All’aperto'));
   zone.forEach(p=>copy.append(el('p',p.label)));
-  band.append(copy,garmentGallery(zone));host.append(band);
+  band.append(copy);host.append(band);
  });
 }
 function renderWardrobe(){
@@ -396,6 +373,7 @@ function renderWardrobe(){
   panel.replaceChildren();
   [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.index)));
   const x=list[state.index],text=String(x.description||x.title||x);
+  appendOutfitRender(panel,report,report.date,text);
   drawOutfitBands(panel,text);
   safeLink(panel,x);
   if(rot)wearControls16(panel,rot,report.date,text);
@@ -535,13 +513,6 @@ function renderBrief(){
  const path=!w?sky.none:w.code<2?sky.sun:w.code<4?sky.cloud:w.code<=48?sky.fog:w.code>=95?sky.cloud+sky.storm:w.code>=71&&w.code<=77?sky.snow:sky.cloud+sky.rain;
  weatherIcon.style.setProperty('--sky','url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="'+path+'" stroke="#175470" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>')+'")');
  forecast.append(weatherIcon,left);
- const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length&&!r.outfitManual?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
- if(outfit){
-  const groups=garmentGroups(String(outfit.description||outfit.title||outfit));
-  const lead=groups[0][0],inner=groups[1].find(p=>['knit','shirt','polo','tee'].includes(p.kind))||groups[1][0];
-  const picks=[lead,inner].filter(Boolean);
-  if(picks.length)forecast.append(garmentGallery(picks,true));
- }
  const weather=group(host,forecast,'bm-card bm-weather');
  if(live){
   if(w){const grid=div('bm-periods');for(const p of w.periods){
@@ -562,7 +533,9 @@ function renderBrief(){
  msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
  for(const item of rotation.looks){
   const card=group(preview,item.title||'Proposta outfit','bm-more');
-  drawOutfitBands(card,item.description||item.title||'');
+  const text=item.description||item.title||'';
+  appendOutfitRender(card,r,future.date,text);
+  drawOutfitBands(card,text);
  }
  editBase16(preview,rotation);
  }
