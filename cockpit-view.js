@@ -318,7 +318,7 @@ function wardrobeParts(text){
 }
 function renderWardrobe(){
  const original=report===demo?[]:(report.outfits||[]).filter(Boolean);
- const rot=original.length&&session&&report.date===romeDate()&&report.outfitCreatedAt?rotate16(report.date,original):null;
+ const rot=original.length&&session&&report.date===romeDate()&&report.outfitCreatedAt&&!report.outfitManual?rotate16(report.date,original):null;
  const list=rot?rot.looks:original;
  const checks=report===demo?[]:report.outfitChecklist||[];
  const box=contentCard('Outfit a strati');
@@ -332,7 +332,9 @@ function renderWardrobe(){
   panel.replaceChildren();
   [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===state.index)));
   const x=list[state.index],text=String(x.description||x.title||x);
-  const {parts,ids}=wardrobeParts(text);
+  const {parts,ids}=report.outfitManual
+   ? {parts:text.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).reduce((out,x)=>(out[/^(parka|cappott|giacca|sciarpa|berretto|cappello|guanti)/i.test(x)?0:1].push(x),out),[[],[]]),ids:[]}
+   : wardrobeParts(text);
   for(const z of [0,1]){
    if(!parts[z].length)continue;
    const band=el('div');band.className='look-band';
@@ -347,15 +349,16 @@ function renderWardrobe(){
     pic.style.backgroundPosition=(i%4*100/3)+'% '+(Math.floor(i/4)*100/3)+'%';photos.append(pic);
    }
    if(picks.length===3)photos.classList.add('trio');
-   band.append(copy,photos);panel.append(band);
+   band.append(copy);if(picks.length)band.append(photos);else band.style.gridTemplateColumns='1fr';panel.append(band);
   }
-  if(!ids.length)panel.append(el('p',text));
-  else {
+  if(!ids.length&&!report.outfitManual)panel.append(el('p',text));
+  else if(!report.outfitManual) {
    const extras=text.split(/[,;.\n]+/).map(v=>v.trim()).filter(v=>v&&!wardrobeParts(v).ids.length);
    if(extras.length)panel.append(el('p',extras.join(' · ')));
   }
   safeLink(panel,x);
   if(rot)wearControls16(panel,rot,report.date,text);
+  else if(report.outfitManual)msg(panel,'Look personalizzato per oggi');
   const todo=el('div');todo.className='look-check';
   const lines=checks.filter(c=>/prima di uscire/i.test(c?.title||'')).map(c=>c.description).filter(Boolean);
   if(lines.length){
@@ -491,7 +494,7 @@ function renderBrief(){
  const path=!w?sky.none:w.code<2?sky.sun:w.code<4?sky.cloud:w.code<=48?sky.fog:w.code>=95?sky.cloud+sky.storm:w.code>=71&&w.code<=77?sky.snow:sky.cloud+sky.rain;
  weatherIcon.style.setProperty('--sky','url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="'+path+'" stroke="#175470" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>')+'")');
  forecast.append(weatherIcon,left);
- const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
+ const outfit=live&&session&&r.outfitCreatedAt&&r.outfits?.length&&!r.outfitManual?rotate16(day,r.outfits).looks[0]:arr(r.outfits)[0];
  if(outfit){
   const ids=wardrobeParts(String(outfit.description||outfit.title||outfit)).ids;
   for(const id of [ids.find(i=>i<4),ids.find(i=>[4,8,13].includes(i))??ids.find(i=>i>=4)].filter(Number.isInteger)){
@@ -894,7 +897,7 @@ const rotation16=[
 'Jeans blu medio, Camicia denim azzurra, Sneaker bianche',
 'Chino blu medio, Camicia di flanella grigio chiaro, Chelsea marroni',
 'Jeans blu medio, Girocollo navy, T-shirt bianca, Sneaker bianche'];
-function rotate16(date,looks){
+function rotate16(date,looks,comparePrior=true){
  const slot=((Math.round((Date.parse(date)-Date.parse('2026-10-26'))/86400000)%21)+21)%21;
  const saved=bases16.find(x=>x.slot===slot),base=saved?.base||rotation16[slot],label='Settimana '+'ABC'[Math.floor(slot/7)]+' · '+dateAt(date,{weekday:'long'});
  const orig=looks[0]?.description||'',cold=/sciarpa/i.test(orig),rain=/parka/i.test(orig),work=/lavoro/i.test(looks[0]?.title||'');
@@ -904,10 +907,16 @@ function rotate16(date,looks){
  if([9,10].includes(slot)&&!gear.length)body.unshift('Trench beige');
  if(cold&&body.some(x=>/polo|camicia/i.test(x))&&!body.some(x=>/blazer|flanella/i.test(x)))body.push('Maglia blu navy');
  if(rain)for(let i=0;i<body.length;i++)if(/sneaker|mocassini/i.test(body[i]))body[i]='Chelsea marroni';
+ for(const x of ['Calzini in merino','Cintura marrone'])if(!body.some(p=>p.toLowerCase().startsWith(x.split(' ')[0].toLowerCase())))body.push(x);
  const baseLook={title:'Rotazione '+'ABC'[Math.floor(slot/7)],description:[...gear,...body].join(', ')};
  const fallback={...looks[0],description:orig.replace(/Mezza zip/ig,'Maglia blu navy').replace(/Polo panna/ig,cold?'Polo panna':'Polo nera leggera')};
  const preferLive=!!repeated||work&&!/blazer/i.test(base)||!gear.length&&/velluto|flanella|dolcevita|felpa|girocollo/i.test(base);
- return {slot,base,label,reason:closetError?'Storico non disponibile':repeated?'Capo già indossato il '+dateAt(repeated.day,{day:'numeric',month:'short'}):saved?'Base personalizzata':[9,10,14,15,16,18].includes(slot)?'Base recuperata':'Base proposta',looks:preferLive?[fallback,baseLook]:[baseLook,{...fallback,title:'Alternativa'}]};
+ const options=preferLive?[fallback,baseLook]:[baseLook,{...fallback,title:'Alternativa'}];
+ const core=value=>String(value||'').split(',').map(p=>p.toLowerCase().trim()).filter(p=>/^(chino|pantaloni|jeans|camicia|polo|girocollo|dolcevita|maglia|cardigan)/.test(p)).sort().join('|');
+ const prev=comparePrior?(reports||[]).find(r=>r.date===addDays(date,-1)):null;
+ const previous=clothes16.find(x=>x.day===addDays(date,-1))?.look||(prev?.outfits?.length?(prev.outfitManual?prev.outfits[0]:rotate16(prev.date,prev.outfits,false).looks[0])?.description:'');
+ const same=comparePrior&&core(previous)&&core(previous)===core(options[0].description)&&core(previous)!==core(options[1].description);
+ return {slot,base,label,reason:same?'Alternativa diversa da ieri':closetError?'Storico non disponibile':repeated?'Capo già indossato il '+dateAt(repeated.day,{day:'numeric',month:'short'}):saved?'Base personalizzata':[9,10,14,15,16,18].includes(slot)?'Base recuperata':'Base proposta',looks:same?[options[1],options[0]]:options};
 }
 function wearControls16(panel,rot,date,text){
  const account=session,existing=clothes16.find(x=>x.day===date);
