@@ -88,17 +88,31 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 .proposal-board figcaption{font-size:13px;margin:6px 0}
 .lookbook{scroll-margin-top:85px}
 @media(max-width:580px){.today-actions #refreshLook{flex:1.55;white-space:normal}}
+</style><style>
+.fitting,.fitPicker{width:min(100%,520px);margin:auto;grid-column:1/-1;color:inherit}
+.fitting figure{margin:0 auto 12px}.fitting figcaption,.fitBar:empty{display:none}
+.fitting .studio-model{width:min(100%,31svh,310px)}
+.fitGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:12px 0}
+.fitGrid.large,.fitPicker .fitGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fitGrid button{border:0;border-radius:14px;overflow:hidden;padding:0;min-width:0;background:#eee6db;aspect-ratio:1}
+.fitGrid .cloth-tile{width:100%;height:100%;background-repeat:no-repeat;display:grid;place-items:center}
+.fitBar{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px auto}
+.fitBar button,.fitPicker>button{min-height:44px;min-width:46px;border-radius:24px;padding:8px 17px}
+.fitBar .accept,.fitBar [aria-pressed=true]{background:#175545;color:white}.fitBar .accept{width:100%;opacity:1}
+.fitPicker{border:0;border-radius:20px;padding:18px;background:Canvas;color:CanvasText;width:min(88vw,400px)}
+.fitPicker::backdrop{background:#071d1999}
+@media(max-width:760px){#nav.main-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:0}#nav button{padding:4px 1px;font-size:12px;white-space:nowrap;min-width:0}}
 </style></head><body>
 <header class="top"><div class="bar"><span class="brand">My Cockpit</span><nav class="main-nav" id="nav" aria-label="Navigazione principale"></nav><div class="bar-actions"><button class="bar-action" id="settings">Impostazioni</button><button class="bar-action" id="theme" aria-label="Cambia tema">◐</button></div></div></header>
-<main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><span class="today-actions"><button hidden id="refreshToday">Aggiorna dati</button><button hidden id="refreshLook">Genera nuova proposta</button></span></header><div hidden role="status" id="refreshNote"></div>
+<main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><span class="today-actions"><button hidden id="refreshToday">Aggiorna dati</button></span></header><div hidden role="status" id="refreshNote"></div>
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" data-lookbook-import="add_outfit_renders" data-garment-photos="details" data-editorial-stamps="feedAt trendAt" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=studio-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=fit-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
-const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
-function navigate(group){
+const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi'],['Outfit','Outfit']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
+function navigate(group){if(group==='Outfit')fittingDay='';
  if((group==='In attesa'||group==='Rischi')&&session)void loadWaitingProjects(session);if(group==='My Projects Zero')zero.home();if(group==='TODAY'){report=reports.find(x=>x.date===romeDate())||demo;if(session)void loadWaitingProjects(session);}active=group;render();window.scrollTo(0,0);$('heading').focus({preventScroll:true});
 }
 function makeLook(w,events,createdAt){
@@ -152,20 +166,12 @@ async function publishLook(current,day,generate=false){
 }
 let loadedFor=null,lastLookAttempt=0;
 function morningLook(){
- if(document.hidden||!session||session!==loadedFor||active!=='TODAY'||refreshBusy||busySources()||weatherBusy||weekStatus==='loading')return;
- const day=romeDate(),today=reports.find(x=>x.date===day);
- const time=new Date().toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
- if(today?.outfitCreatedAt||time<'05:55'||Date.now()-lastLookAttempt<600000)return;
- lastLookAttempt=Date.now();
- report=today||demo;
- void refreshCockpit('morning');
 }
 setInterval(morningLook,60000);
 document.addEventListener('visibilitychange',morningLook);
 let refreshBusy=false,refreshNote='',refreshPartial=false;
 let refreshKind='';
 $('refreshToday').onclick=()=>refreshCockpit('data');
-$('refreshLook').onclick=()=>refreshCockpit('outfit');
 async function refreshCockpit(kind){
  const current=session;
  if(!current||refreshBusy||busySources()||weatherBusy||weekStatus==='loading')return;
@@ -194,7 +200,7 @@ async function refreshCockpit(kind){
  await loadWeek();if(current!==session)return;
  if(weekStatus==='error'||weekLive?.complete===false)issues.push('settimana');
  }
- if(kind==='data')look='Dati aggiornati · Outfit non rigenerato';
+ if(kind==='data')look='Dati aggiornati';
  else if(brief.status==='rejected')look='Outfit conservato · lettura non riuscita';
  else look=await publishLook(current,day,kind==='outfit');
  if(current!==session)return;
@@ -207,9 +213,7 @@ function render(){
  const refresh=$('refreshToday'),note=$('refreshNote');
  refresh.hidden=active!=='TODAY'||!session;
  refresh.disabled=refreshBusy||busySources()||weatherBusy||weekStatus==='loading';
- const lookButton=$('refreshLook');lookButton.hidden=refresh.hidden;lookButton.disabled=refresh.disabled;
  refresh.textContent=refreshBusy&&refreshKind==='data'?'Aggiorno…':'Aggiorna dati';
- lookButton.textContent=refreshBusy&&refreshKind!=='data'?'Aggiorno…':'Genera nuova proposta';
  note.hidden=refresh.hidden||!refreshNote;note.textContent=refreshNote;note.dataset.error=String(refreshPartial);
  const nav=$('nav');nav.replaceChildren();
  for(const [key,label] of groups){
@@ -221,7 +225,7 @@ function render(){
  $('accessPanel').hidden=!!session&&active!=='Impostazioni';
  $('filters').hidden=!(session&&active==='Impostazioni');
  $('content').classList.remove('zero-views');const expanded=active==='TODAY'?Array.from(document.querySelectorAll('.bm details[open]'),d=>d.firstElementChild.textContent):[]; $('content').replaceChildren();
- if(active==='My Projects Zero'){
+ if(active==='Outfit'){void fitting();return}if(active==='My Projects Zero'){
   const current=session;void zero.render({group:active,host:$('content'),session:current,isCurrent:()=>session===current,api,redraw:render});return;
  }
 
@@ -282,7 +286,7 @@ async function api(path,method='GET',body){let headers={apikey:publicKey,'Conten
   const {data,error}=await auth.getSession();
   if(error)throw error;
   if(session!==current||!data.session||data.session.user?.id!==current.user.id)throw Error('Sessione non disponibile. Accedi di nuovo.');
-  headers.Authorization='Bearer '+data.session.access_token;if(method==='POST'&&(path.startsWith('/rest/v1/briefings?')||path.startsWith('/rest/v1/cockpit_risk_state?')||path.startsWith('/rest/v1/cockpit_worklog?')||path.startsWith('/rest/v1/cockpit_worn?')||path.startsWith('/rest/v1/cockpit_rotation?')))headers.Prefer='resolution=merge-duplicates';let r=await fetch(endpoint+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw Error('Richiesta non riuscita ('+r.status+')');return r.status===204?null:r.json().catch(()=>null)}
+  headers.Authorization='Bearer '+data.session.access_token;if(method==='POST'&&(path.startsWith('/rest/v1/briefings?')||path.startsWith('/rest/v1/cockpit_risk_state?')||path.startsWith('/rest/v1/cockpit_worklog?')||path.startsWith('/rest/v1/cockpit_worn?')||path.startsWith('/rest/v1/cockpit_rotation?')))headers.Prefer='resolution=merge-duplicates';if(path.startsWith('/rest/v1/cockpit_outfit_day')&&method!=='GET')headers.Prefer='return=representation';let r=await fetch(endpoint+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw Error('Richiesta non riuscita ('+r.status+')');return r.status===204?null:r.json().catch(()=>null)}
 function romeDate(){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')}
 function todoistFeed(feed){return {...feed,agenda:feed.agenda.filter(item=>item?.source==='Todoist'),sources:{Todoist:feed.sources.Todoist}};}
 async function loadSnapshot(){const current=session;if(!current||taskBusy||calendarBusy||googleBusy||icloudBusy)return;try{const date=romeDate();const data=await api('/rest/v1/cockpit_agenda_snapshots?select=report_date,payload,updated_at&report_date=eq.'+date+'&limit=1');if(session!==current||taskBusy||calendarBusy||googleBusy||icloudBusy)return;const row=data?.[0];snapshotError='';if(!row){snapshotAt='';snapshotError='Nessun aggiornamento server per oggi';render();return;}const at=new Date(row.updated_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'});const normalize=(key,old)=>{const x=row.payload?.[key];if(!x||!Array.isArray(x.agenda)||!x.sources)return old?.date===date?old:null;return {...x,date,at,calendars:Array.isArray(x.calendars)?x.calendars:[]}};liveTasks=normalize('tasks',liveTasks);if(liveTasks)liveTasks=todoistFeed(liveTasks);liveCalendar=normalize('microsoft',liveCalendar);liveGoogle=normalize('google',liveGoogle);liveIcloud=normalize('icloud',liveIcloud);snapshotAt=at;taskError=calendarError=googleError=icloudError='';if(active!=='My Projects Zero')render();}catch(e){if(session===current){snapshotError='Archivio server: '+e.message;render();}}}

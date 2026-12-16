@@ -655,16 +655,11 @@ function renderBrief(){
  if(live&&session)todayNis(host,r,day);
  const w=live&&weatherNow?.date===day?weatherNow:null;
  const forecast=div('bm-forecast'),left=div('forecast-copy');
- left.append(div('bm-label',live?'Firenze · Meteo e outfit':'Outfit archiviato','small'));
+ left.append(div('bm-label',live?'Firenze · Meteo':'Meteo','small'));
  if(w){
   left.append(el('strong',w.min+'° – '+w.max+'° · '+weatherLabel(w.code)));
   if(w.periods?.length)left.append(el('small','Pioggia max '+Math.max(...w.periods.map(p=>p.rain))+'%'));
- }else left.append(el('strong',live?'Meteo non disponibile':'Vedi i capi'));
- const lookTime=r.lookProposal?.at||r.outfitCreatedAt;
- if(lookTime&&Number.isFinite(Date.parse(lookTime))){
- const stamp=new Date(lookTime).toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'short'});
- left.append(el('small','Outfit creato il '+stamp+(r.localLook?' · non salvato':'')));
- }
+ }else left.append(el('strong',live?'Meteo non disponibile':'Meteo storico'));
  const weatherIcon=div('weather-symbol');weatherIcon.setAttribute('aria-hidden','true');
  const sky={"sun":"M16 3v3m0 20v3M3 16h3m20 0h3M7 7l2 2m14 14 2 2M7 25l2-2M23 9l2-2M23 16a7 7 0 1 1-14 0 7 7 0 1 1 14 0","cloud":"M8 21a5 5 0 1 1 1-10 8 8 0 0 1 15 1 4.5 4.5 0 1 1 0 9Z","fog":"M5 15a5 5 0 0 1 5-6 7 7 0 0 1 13 1 5 5 0 0 1 5 5M3 19h19m-14 4h21M4 27h15","rain":"M9 24l-2 4m10-4-2 4m10-4-2 4","storm":"M17 17l-5 7h7l-4 6","snow":"M16 3v26M5 9l22 14M5 23 27 9M12 6l4 4 4-4M12 26l4-4 4 4M6 14l5-1-1-5M22 24l-1-5 5-1M6 18l5 1-1 5M22 8l-1 5 5 1","none":"M11 11a5 5 0 1 1 7 5q-2 1-2 5M16 26v1"};
  const path=!w?sky.none:w.code<2?sky.sun:w.code<4?sky.cloud:w.code<=48?sky.fog:w.code>=95?sky.cloud+sky.storm:w.code>=71&&w.code<=77?sky.snow:sky.cloud+sky.rain;
@@ -680,25 +675,7 @@ function renderBrief(){
   }weather.append(grid)}
   renderWeather(weather);
  }else msg(weather,'Meteo storico non disponibile.');
- collect(weather,renderWardrobe);
  if(session&&live){
- const future=r.tomorrowLook;
- if(future?.date===addDays(day,1)&&future.weather){
- const events=partition(scanEvents(future.date)).events,w=future.weather,h=w.hourly;
- const suggestion=makeLook({max:w.daily.temperature_2m_max[0],code:w.daily.weather_code[0],periods:[{min:Math.min(...h.temperature_2m.slice(6)),wind:Math.max(...h.wind_speed_10m),rain:Math.max(...h.precipitation_probability)}]},events,future.outfitCreatedAt);
- const preview=group(weather,'Domani · '+date(future.date),'bm-more');
- const rotation=rotate16(future.date,suggestion.outfits);
- msg(preview,rotation.label+' · '+rotation.reason);
- msg(preview,outlookScan?.payload?.date===day?'Meteo e agenda · '+events.length+' impegni':'Solo previsioni meteo');
- for(const item of rotation.looks){
-  const card=group(preview,item.title||'Proposta outfit','bm-more');
-  const text=item.description||item.title||'';
-  appendOutfitRender(card,r,future.date,text);
-  appendGarmentDetails(card,r,future.date,text);
-  drawOutfitBands(card,text);
- }
- editBase16(preview,rotation);
- }
  if(typeof WorkTogether!=='undefined')WorkTogether.today(host,projectScan);
  dailyExtras(host,plan,group,line,r,day,todo);
  }
@@ -1202,4 +1179,79 @@ function nis16(box,r){
  }
  const d=el('details');d.className='row-details';d.append(el('summary','Fonti monitorate'));box.append(d);
  for(const [k,name] of Object.entries(titles))if(/^https:\/\//.test(w[k]?.url||'')){const a=el('a',name+' ↗');a.href=w[k].url;a.target='_blank';a.rel='noopener noreferrer';const p=el('p');p.append(a);d.append(p)}
+}
+
+let fittingDay='',fittingBusy=false,fittingSeq=0;
+const fittingSets=[[0,1,2,3,4,5,6,7,41],[8,9,10,11,12,13,14,15,22,23],[16,17,39],[18,19,20,21,37,46,47],[24,25,26,27,28,40],[30,31],[32,33,36,38]];
+function fittingOptions(source,day,off){
+ const looks=source.outfits||[];
+ if(!looks.length)return [];
+ const formal=/lavoro/i.test(looks[0].title);
+ const pool=[...rotate16(day,looks).looks,...looks];
+ const fix=text=>singleGarments(text).map(name=>{
+ const i=catalogId(name);if(!off.includes(i))return name;
+ const alt=fittingSets.find(s=>s.includes(i))?.find(j=>!off.includes(j));
+ return alt==null?'':catalogueNames[alt].split('|')[0];
+ }).filter(Boolean).join(', ');
+ return [...new Set(pool.filter(x=>!formal||/blazer/i.test(x.description)||!/blazer/i.test(looks[0].description)).map(x=>fix(x.description)).filter(Boolean))];
+}
+async function fitting(){
+ const host=$('content'),account=session,seq=++fittingSeq,now=romeDate(),tom=addDays(now,1);
+ if(!account)return;
+ const valid=()=>seq===fittingSeq&&active==='Outfit'&&session===account;
+ const box=el('section');box.className='fitting';host.replaceChildren(box);
+ const path='/rest/v1/cockpit_outfit_day?owner_id=eq.'+account.user.id;
+ try{
+ const [days,worn,bases]=await Promise.all([api(path+'&day=gte.'+addDays(now,-3)+'&day=lte.'+tom),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=12'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
+ if(!valid())return;
+ clothes16=[...days.filter(r=>r.choice.confirmed).map(r=>({day:r.day,look:r.choice.confirmed})),...worn];bases16=bases;
+ const ready=days.some(r=>r.day===tom&&r.payload.outfits?.length);
+ const day=ready&&fittingDay!==now?tom:now;
+ const row=days.find(r=>r.day===day),state=row?.choice||{};
+ const source=row?.payload.outfits?row.payload:reports.find(r=>r.date===day)||{};
+ const off=state.off||[],options=fittingOptions(source,day,off);
+ const confirmed=state.confirmed||worn.find(r=>r.day===day)?.look;
+ const text=state.text||confirmed||source.lookProposal?.description||(source.outfitManual&&source.outfits?.[0]?.description)||options[0];
+ const controls=el('div');controls.className='fitBar';box.append(controls);
+ if(ready)for(const d of [now,tom]){const b=btn(d===now?'Oggi':'Domani',()=>{fittingDay=d;render()},controls);b.setAttribute('aria-pressed',String(day===d))}
+ if(!text){msg(box,'Outfit non ancora disponibile');return}
+ async function save(change){
+ if(fittingBusy||!valid())return;
+ fittingBusy=true;box.inert=true;
+ const data={choice:{...state,...change},revision:(row?.revision||0)+1};
+ try{
+ const result=await api(row?path+'&day=eq.'+day+'&revision=eq.'+row.revision:'/rest/v1/cockpit_outfit_day',row?'PATCH':'POST',row?data:{...data,owner_id:account.user.id,day});
+ if(!result?.length)throw Error();
+ }catch{if(valid())alert('Modifica non salvata. Ricarico la proposta.')}
+ finally{fittingBusy=false;box.inert=false;if(valid()){fittingDay=day;render()}}
+ }
+ const parts=singleGarments(text),hero=el('div'),grid=el('div'),actions=el('div');
+ grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions);
+ if(studioMatch(parts).index>=0||outfitRenderUrl(source,day,text))appendOutfitRender(hero,source,day,text);
+ else grid.classList.add('large');
+ function tile(parent,name,fn){const b=btn('',fn,parent);b.title=name;b.setAttribute('aria-label',name);b.append(clothTile(name));return b}
+ const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
+ function picker(name,index){
+ const id=catalogId(name),choices=fittingSets.find(s=>s.includes(id))||[];
+ const dialog=el('dialog');dialog.className='fitPicker';box.append(dialog);
+ const close=btn('×',()=>dialog.close(),dialog);close.setAttribute('aria-label','Chiudi');
+ const list=el('div');list.className='fitGrid';dialog.append(list);
+ const replace=j=>parts.map((n,k)=>k===index?catalogueNames[j].split('|')[0]:n).join(', ');
+ for(const j of choices.filter(j=>j!==id&&!off.includes(j)&&!parts.some(p=>catalogId(p)===j))){
+ tile(list,catalogueNames[j].split('|')[0],()=>{dialog.close();change(replace(j))})}
+ if(id>=0){btn('Non disponibile · '+(day===now?'oggi':'domani'),()=>{
+ const next=choices.find(j=>!off.includes(j)&&!parts.some(p=>catalogId(p)===j));
+ dialog.close();change(next==null?parts.filter(p=>p!==name).join(', '):replace(next),[...off,id])
+ },dialog).disabled=choices.length>0&&!list.children.length}
+ dialog.onclose=()=>dialog.remove();dialog.showModal();
+ }
+ parts.forEach((name,i)=>tile(grid,name,()=>picker(name,i)));
+ const done=confirmed===text;
+ const ok=btn(done?'✓ Confermato':'✓ Conferma outfit',()=>save({text,confirmed:text}),actions);ok.disabled=done;ok.className='accept';
+ const next=btn('↻ Nuova proposta',()=>{
+ if(!confirm('Ricreare l’outfit per '+(day===now?'oggi':'domani')+'? Potrai tornare alla proposta precedente.'))return;
+ const i=options.indexOf(text);change(options[(i+1)%options.length]);
+ },actions);next.disabled=!options.some(t=>t!==text);
+ const back=btn('↶',()=>change(state.previous.text,state.previous.off),actions);back.disabled=!state.previous;back.title='Precedente';back.setAttribute('aria-label','Precedente');
+ }catch{if(valid()){box.replaceChildren();btn('Riprova',()=>render(),box)}}
 }
