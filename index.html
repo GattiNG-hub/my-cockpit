@@ -75,7 +75,12 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 @media(max-width:580px){main:has(.today-actions button:not([hidden])) .page-head{flex-wrap:wrap}.today-actions{width:100%}.today-actions button{flex:1;padding-inline:5px!important}}
 </style><style>
 .proposal-board{margin:14px auto;max-width:510px}
-.proposal-board>img{width:100%;height:clamp(320px,47vh,490px);display:block;object-fit:contain;background:radial-gradient(ellipse at 40% 40%,#fffdf9,#e2dbce);border-radius:18px}
+.studio-model{aspect-ratio:2/3;width:min(100%,340px);margin:auto;border-radius:18px;background-color:#f1e7db;background-repeat:no-repeat;display:grid;place-items:center;color:#564839}
+.photo-mosaic{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:#f2e7d8;border-radius:18px}
+.photo-mosaic .cloth-tile{grid-column:span 2}
+.photo-mosaic .cloth-tile:nth-child(-n+2){grid-column:span 3}
+.proposal-board figcaption{text-align:center}
+.bm .cloth-tile{color:#594832;font-size:12px;text-align:center;line-height:1.3}
 .cloth-tile{background-color:#eeeae4;background-repeat:no-repeat;aspect-ratio:1;border-radius:12px;display:grid;place-items:center;min-width:0;overflow:hidden}
 .cloth-tile img{width:85%;height:94%;object-fit:contain;filter:drop-shadow(2px 4px 3px #201c1933)}
 
@@ -89,7 +94,7 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
 <div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" data-lookbook-import="add_outfit_renders" data-garment-photos="details" data-editorial-stamps="feedAt trendAt" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=proposal-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=studio-1612"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
 const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
@@ -481,6 +486,7 @@ async function syncTasks(){if(!session||taskBusy)return;const current=session;ta
 reports=[];report=demo;render();cloudUI();
 let authRevision=0;
 auth.onAuthStateChange((_event,next)=>{
+ if(!next||next.user?.id!==session?.user?.id)clearWardrobeSheets();
   // Apply outside the SDK callback so cloud reads never run inside an auth lock.
   const revision=++authRevision;
   setTimeout(()=>{if(revision===authRevision)applyAuth(next);},0);
