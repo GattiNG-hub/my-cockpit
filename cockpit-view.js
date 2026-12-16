@@ -333,7 +333,7 @@ function outfitRenderUrl(r,day,text){
  const label=String(text||'').trim();
  const candidates=[r,...reports.filter(x=>x!==r&&x.date===addDays(day,-1))];
  for(const row of candidates){
-  const found=arr(row?.outfitRenders).find(x=>x?.date===day&&x?.description===label);
+  const found=(Array.isArray(row?.outfitRenders)?row.outfitRenders:[]).find(x=>x?.date===day&&x?.description===label);
   if(validOutfitRender(found?.image))return found.image;
  }
  return '';
