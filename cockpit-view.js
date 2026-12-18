@@ -347,7 +347,7 @@ function garmentGroups(text){
 }
 function outfitRenderUrl(r,day,text,kind='worn'){
  const label=String(text||'').trim();
- const candidates=[r,...reports.filter(x=>x!==r&&x.date===addDays(day,-1))];
+ const candidates=[r,...reports.filter(x=>x!==r&&(x.date===day||x.date===addDays(day,-1)))];
  for(const row of candidates){
   const found=(Array.isArray(row?.outfitRenders)?row.outfitRenders:[]).find(x=>x?.date===day&&x?.description===label&&(x.kind||'worn')===kind);
   if(validOutfitRender(found?.image))return found.image;
@@ -1266,6 +1266,12 @@ function fittingOptions(source,day,off){
  }).filter(Boolean).join(', ');
  return [...new Set(pool.filter(x=>!formal||/blazer/i.test(x.description)||!/blazer/i.test(looks[0].description)).map(x=>fix(x.description)).filter(Boolean))];
 }
+function fittingMain(root,confirmed,source,edition,options){
+ const report=edition?.outfits?.[0]?.description?.trim();
+ return root.text||(!root.rainConfirmed&&confirmed)||source.lookProposal?.description||
+  (source.outfitManual&&source.outfits?.[0]?.description)||
+  ((!root.off?.length)&&(report||source.outfits?.[0]?.description))||options[0];
+}
 async function fitting(cached){
  const host=$('content'),account=session,seq=++fittingSeq,now=romeDate(),tom=addDays(now,1);
  if(!account)return;
@@ -1278,13 +1284,14 @@ async function fitting(cached){
  const [days,worn,bases]=cached||await Promise.all([api(path+'&day=gte.'+addDays(now,-3)+'&day=lte.'+tom),api('/rest/v1/cockpit_worn?select=day,look&order=day.desc&limit=12'),api('/rest/v1/cockpit_rotation?select=slot,base')]);
  if(!valid())return;
  clothes16=[...days.filter(r=>r.choice.confirmed).map(r=>({day:r.day,look:r.choice.confirmed})),...worn];bases16=bases;
- const ready=days.some(r=>r.day===tom&&r.payload.outfits?.length);
- const day=ready&&fittingDay!==now?tom:now;
+ const ready=days.some(r=>r.day===tom&&r.payload.outfits?.length)||reports.some(r=>r.date===tom&&r.outfits?.length);
+ const day=ready&&fittingDay===tom?tom:now;
  const row=days.find(r=>r.day===day),root=row?.choice||{},rain=rainMode,state=rain?(root.rain||{}):root;
- const source=row?.payload.outfits?row.payload:reports.find(r=>r.date===day)||{};
+ const edition=reports.find(r=>r.date===day);
+ const source=row?.payload.outfits?.length?row.payload:edition||{};
  const off=state.off||[],mainOptions=fittingOptions(source,day,root.off||[]);
  const confirmed=root.confirmed||worn.find(r=>r.day===day)?.look;
- const main=root.text||(!root.rainConfirmed&&confirmed)||source.lookProposal?.description||(source.outfitManual&&source.outfits?.[0]?.description)||mainOptions[0];
+ const main=fittingMain(root,confirmed,source,edition,mainOptions);
  const options=rain?rainOptions(source,main,off):mainOptions;
  const text=rain?(state.text||options[0]):main;
  const controls=el('div');controls.className='fitBar';box.append(controls);
@@ -1350,8 +1357,13 @@ async function fitting(cached){
  }
  const parts=singleGarments(text),hero=el('div'),grid=el('div'),actions=el('div');
  grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions,wardrobeBar);
- if(studioMatch(parts).index>=0||outfitRenderUrl(source,day,text))appendOutfitRender(hero,source,day,text);
- else grid.classList.add('large');
+ hero.dataset.lookDate=day;hero.dataset.lookDescription=text.trim();hero.dataset.lookVariant=rain?'rain':'main';
+ const exactWorn=outfitRenderUrl(source,day,text),exactDetails=outfitRenderUrl(source,day,text,'details');
+ hero.dataset.worn=exactWorn?'saved':'missing';hero.dataset.details=exactDetails&&parts.length<=9?'saved':'missing';
+ if(studioMatch(parts).index>=0||exactWorn)appendOutfitRender(hero,source,day,text);
+ else {grid.classList.add('large');msg(hero,'Rendering del look non ancora disponibile.');}
+ if(exactDetails&&parts.length<=9)appendGarmentDetails(hero,source,day,text);
+ else msg(hero,'Foto specifiche di questo look non ancora disponibili.');
  const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
  function picker(name,index){
  const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
