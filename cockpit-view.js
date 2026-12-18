@@ -1365,6 +1365,10 @@ async function fitting(cached){
  if(exactDetails&&parts.length<=9)appendGarmentDetails(hero,source,day,text);
  else msg(hero,'Foto specifiche di questo look non ancora disponibili.');
  const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
+ const published=edition?.outfits?.[0]?.description?.trim();
+ if(!rain&&published&&published!==text&&published!==confirmed){
+  btn('Mostra il look del briefing',()=>change(published),actions);
+ }
  function picker(name,index){
  const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
  const dialog=el('dialog');dialog.className='fitPicker';box.append(dialog);
