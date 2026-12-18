@@ -1272,6 +1272,9 @@ function fittingMain(root,confirmed,source,edition,options){
   (source.outfitManual&&source.outfits?.[0]?.description)||
   ((!root.off?.length)&&(report||source.outfits?.[0]?.description))||options[0];
 }
+function actualGarmentText(text){
+ return String(text||'').replace(/\bblazer grigio(?: chiaro| scuro)?(?: doppiopetto)?\b/gi,'Blazer grigio scuro doppiopetto');
+}
 async function fitting(cached){
  const host=$('content'),account=session,seq=++fittingSeq,now=romeDate(),tom=addDays(now,1);
  if(!account)return;
@@ -1293,7 +1296,7 @@ async function fitting(cached){
  const confirmed=root.confirmed||worn.find(r=>r.day===day)?.look;
  const main=fittingMain(root,confirmed,source,edition,mainOptions);
  const options=rain?rainOptions(source,main,off):mainOptions;
- const text=rain?(state.text||options[0]):main;
+ const text=actualGarmentText(rain?(state.text||options[0]):main);
  const controls=el('div');controls.className='fitBar';box.append(controls);
  if(ready)for(const d of [now,tom]){const b=btn(d===now?'Oggi':'Domani',()=>{fittingDay=d;render()},controls);b.setAttribute('aria-pressed',String(day===d))}
  const records=new Map(specs.map(s=>[s.garment_id,s]));
@@ -1337,7 +1340,7 @@ async function fitting(cached){
  box.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
  }
  const wardrobeBar=el('div');wardrobeBar.className='fitBar';box.append(wardrobeBar);btn('Guardaroba',wardrobe,wardrobeBar);
- if(!main){msg(box,'Outfit non ancora disponibile');return}
+ if(!main){msg(box,'Outfit non ancora disponibile.');if(refreshNote)msg(box,refreshNote);const start=btn('Genera outfit ora',()=>refreshCockpit('outfit'),box);start.disabled=refreshBusy||busySources()||weatherBusy||weekStatus==='loading';return}
  const tabs=el('div');tabs.className='fitBar fitTabs';box.append(tabs);
  for(const mode of [false,true]){
  const b=btn(mode?'☂ Pioggia':'Principale',()=>{if(mode===rain||fittingBusy)return;rainMode=mode;void fitting([days,worn,bases])},tabs);
@@ -1356,15 +1359,15 @@ async function fitting(cached){
  finally{fittingBusy=false;box.inert=false;if(valid()){fittingDay=day;render()}}
  }
  const parts=singleGarments(text),hero=el('div'),grid=el('div'),actions=el('div');
- grid.className='fitGrid';actions.className='fitBar';box.append(hero,grid,actions,wardrobeBar);
+ grid.className='fitGrid';actions.className='fitBar';box.append(actions,hero,el('h3','Sostituisci un solo capo'),el('p','Tocca il capo da cambiare: si aggiorna la combinazione, gli altri pezzi restano uguali.'),grid,wardrobeBar);
  hero.dataset.lookDate=day;hero.dataset.lookDescription=text.trim();hero.dataset.lookVariant=rain?'rain':'main';
  const exactWorn=outfitRenderUrl(source,day,text),exactDetails=outfitRenderUrl(source,day,text,'details');
  hero.dataset.worn=exactWorn?'saved':'missing';hero.dataset.details=exactDetails&&parts.length<=9?'saved':'missing';
  if(studioMatch(parts).index>=0||exactWorn)appendOutfitRender(hero,source,day,text);
  else {grid.classList.add('large');msg(hero,'Rendering del look non ancora disponibile.');}
  if(exactDetails&&parts.length<=9)appendGarmentDetails(hero,source,day,text);
- else msg(hero,'Foto specifiche di questo look non ancora disponibili.');
- const change=(next,blocked=off)=>save({text:next,off:blocked,previous:{text,off}});
+ else msg(hero,'Foto specifiche di questo look in attesa del prossimo controllo automatico.');
+ const change=(next,blocked=off)=>save({text:actualGarmentText(next),off:blocked,previous:{text,off},visualRequestAt:new Date().toISOString()});
  const published=edition?.outfits?.[0]?.description?.trim();
  if(!rain&&published&&published!==text&&published!==confirmed){
   btn('Mostra il look del briefing',()=>change(published),actions);
@@ -1373,6 +1376,7 @@ async function fitting(cached){
  const id=catalogId(name),choices=rain&&[33,43].includes(id)?[id]:rain&&[24,25,26,27,28,40].includes(id)?[24,27,40]:fittingSets.find(s=>s.includes(id))||[];
  const dialog=el('dialog');dialog.className='fitPicker';box.append(dialog);
  const close=btn('×',()=>dialog.close(),dialog);close.setAttribute('aria-label','Chiudi');
+ dialog.setAttribute('aria-label','Sostituisci '+name);dialog.append(el('h3','Sostituisci '+name),el('p','Cambierà solo questo capo.'));
  const list=el('div');list.className='fitGrid';dialog.append(list);
  const replace=j=>parts.map((n,k)=>k===index?catalogueNames[j].split('|')[0]:n).join(', ');
  for(const j of choices.filter(j=>j!==id&&!off.includes(j)&&!parts.some(p=>catalogId(p)===j))){
@@ -1383,13 +1387,14 @@ async function fitting(cached){
  },dialog).disabled=choices.length>0&&!list.children.length}
  dialog.onclose=()=>dialog.remove();dialog.showModal();
  }
- parts.forEach((name,i)=>tile(grid,name,()=>picker(name,i)));
- const done=confirmed===text&&!!root.rainConfirmed===rain;
+ parts.forEach((name,i)=>tile(grid,name,()=>picker(name,i)).setAttribute('aria-label','Sostituisci '+name));
+ const done=actualGarmentText(confirmed)===text&&!!root.rainConfirmed===rain;
  const ok=btn(done?'✓ Confermato':'✓ Conferma outfit',()=>save({text,confirmed:text}),actions);ok.disabled=done;ok.className='accept';
- const next=btn('↻ Nuova proposta',()=>{
- if(!confirm('Ricreare l’outfit per '+(day===now?'oggi':'domani')+'? Potrai tornare alla proposta precedente.'))return;
- const i=options.indexOf(text);change(options[(i+1)%options.length]);
- },actions);next.disabled=!options.some(t=>t!==text);
+ const alternatives=options.map(actualGarmentText).filter(t=>t&&t!==text);
+ const next=btn('Genera un altro outfit',()=>{
+ if(!confirm('Generare un altro outfit completo? Potrai tornare alla proposta precedente.'))return;
+ if(alternatives.length)change(alternatives[0]);
+ },actions);next.disabled=!alternatives.length;actions.prepend(next);
  const back=btn('↶',()=>change(state.previous.text,state.previous.off),actions);back.disabled=!state.previous;back.title='Precedente';back.setAttribute('aria-label','Precedente');
  }catch{if(valid()){box.replaceChildren();btn('Riprova',()=>render(),box)}}
 }
