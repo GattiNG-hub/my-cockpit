@@ -128,13 +128,13 @@ main:has(.bm) .page-head>div{width:auto;min-width:0;flex-direction:column;align-
 <header class="top"><div class="bar"><span class="brand">My Cockpit</span><nav class="main-nav" id="nav" aria-label="Navigazione principale"></nav><div class="bar-actions"><button class="bar-action" id="settings">Impostazioni</button><button class="bar-action" id="theme" aria-label="Cambia tema">◐</button></div></div></header>
 <main><header class="page-head"><div><p class="eyebrow" id="date"></p><h1 id="heading" tabindex="-1">TODAY</h1></div><span class="today-actions"><button hidden id="refreshToday">Aggiorna dati</button></span></header><div hidden role="status" id="refreshNote"></div>
 <article id="accessPanel"><h3>Accesso privato</h3><p>Inizializzazione autenticazione…</p></article>
-<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-outfit-import="replace_today_outfit" data-lookbook-import="add_outfit_renders" data-garment-photos="details" data-editorial-stamps="feedAt trendAt" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
+<div class="toolbar" id="filters" hidden><button id="import" hidden>Importa briefing JSON · integrazione disponibile</button><input id="file" data-trend-enrichment="source title description url checkedAt" data-editorial-stamps="feedAt trendAt" type="file" accept="application/json" hidden><button id="clear" hidden>Cancella dati locali</button></div>
 <div class="grid" id="content"></div></main>
-<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=outfit-daily-1812"></script><script src="cockpit-operations.js?v=20261210"></script>
+<script src="work-session.js?v=tiles2"></script><script src="cockpit-zero.js?v=work1"></script><script src="vendor/cockpit-auth.js"></script><script src="cockpit-view.js?v=trends-2212"></script><script src="cockpit-operations.js?v=20261210"></script>
 <script>
 const zero=CockpitZero.start();
-const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi'],['Outfit','Outfit']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
-function navigate(group){if(group==='Outfit')fittingDay='';
+const groups=[['TODAY','TODAY'],['My Projects Zero','Progetti'],['In attesa','In attesa'],['Rischi','Rischi']];let active=zero.hasDraft()||new URLSearchParams(location.search).get('vista')==='progetti'?'My Projects Zero':'TODAY';let session=null;let weatherNow=null,weatherBusy=false,weatherError='';let snapshotAt='',snapshotError='';let reports=[];let liveIcloud=null,icloudBusy=false,icloudError='';let liveGoogle=null,googleBusy=false,googleError='';let liveCalendar=null,calendarBusy=false,calendarError='';let liveTasks=null,taskBusy=false,taskError='';const demo={"date":"DEMO","priorities":[{"title":"Pianificazione della giornata","description":"Esempio illustrativo: verifica priorità e decisioni."}],"agenda":[{"title":"Riunione di progetto","time":"09:00","scope":"Consulenza","period":"Mattina","description":"Appuntamento fittizio"},{"title":"Attività personale","time":"16:00","scope":"Personale","period":"Pomeriggio","description":"Appuntamento fittizio"}],"outfits":[{"title":"Smart casual","description":"Esempio: blazer, maglia, chino e mocassini. Rendering non ancora disponibile."},{"title":"Alternativa pioggia","description":"Esempio: parka e stivaletti."}],"news":[{"title":"Rassegna nazionale","description":"Collegamento alla testata, non notizia corrente.","url":"https://www.corriere.it/"}],"nis2":[{"title":"Monitoraggio normativo","description":"Nessun aggiornamento reale caricato.","url":"https://www.acn.gov.it/"}],"review":[{"title":"Revisione settimanale","description":"Area dimostrativa"}]};let report=reports[0]||demo;const $=id=>document.getElementById(id);function el(tag,txt){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}function btn(txt,fn,parent){let b=el('button',txt);b.onclick=fn;parent.append(b);return b}function card(title){let a=el('article');a.append(el('h3',title));$('content').append(a);return a}function msg(a,t){let p=el('p',t);p.className='muted';a.append(p)}function rows(a,list){if(!Array.isArray(list)||!list.length){msg(a,'Nessun dato disponibile.');return}for(let x of list){if(typeof x==='string')x={title:x};if(!x||typeof x!=='object')continue;let d=el('details');d.append(el('summary',x.title||'Dettaglio'));d.append(el('p',[x.time,x.scope,x.period,x.dueDate,x.description].filter(Boolean).join(' · ')));if(typeof x.url==='string'){try{let u=new URL(x.url);if(u.protocol==='https:'){let l=el('a','Apri fonte originale ↗');l.href=u.href;l.target='_blank';l.rel='noopener noreferrer';d.append(l)}}catch{}}if(x.source)d.append(el('small',String(x.source)));if(typeof x.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(x.image)){let i=el('img');i.src=x.image;i.alt=x.title||'Rendering outfit';d.append(i)}a.append(d)}}let debugOpen=false;
+function navigate(group){if(group==='Outfit')group='TODAY';
  if((group==='In attesa'||group==='Rischi')&&session)void loadWaitingProjects(session);if(group==='My Projects Zero')zero.home();if(group==='TODAY'){report=reports.find(x=>x.date===romeDate())||demo;if(session)void loadWaitingProjects(session);}active=group;render();window.scrollTo(0,0);$('heading').focus({preventScroll:true});
 }
 function makeLook(w,events,createdAt){
@@ -247,7 +247,7 @@ function render(){
  $('accessPanel').hidden=!!session&&active!=='Impostazioni';
  $('filters').hidden=!(session&&active==='Impostazioni');
  $('content').classList.remove('zero-views');const expanded=active==='TODAY'?Array.from(document.querySelectorAll('.bm details[open]'),d=>d.firstElementChild.textContent):[]; $('content').replaceChildren();
- if(active==='Outfit'){void fitting();return}if(active==='My Projects Zero'){
+ if(active==='My Projects Zero'){
   const current=session;void zero.render({group:active,host:$('content'),session:current,isCurrent:()=>session===current,api,redraw:render});return;
  }
 
@@ -370,9 +370,34 @@ $('cloudLogout').onclick=async()=>{
 };
 const BRIEFING_FIELDS=['coverageNote','priorities','decisions','agenda','weekAgenda','weekCheckedAt','todoistPanels','review','risks','news','nis2'];
 const plainObject=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+const TREND_KEYS=['xi','it','mi','xw','us','gb','de','jp','br','mw'];
+const trendNorm=s=>String(s??'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu,'');
+const trendIdentity=x=>x.source+'|'+trendNorm(x.title);
+function cleanTrendEnrichment(list){
+ if(list==null)return [];
+ if(!Array.isArray(list)||list.length>160)throw Error('Integrazione trend non valida');
+ const seen=new Set(),out=[];
+ for(const x of list){
+  if(!plainObject(x)||!TREND_KEYS.includes(x.source)||typeof x.title!=='string'||!x.title.trim()||x.title.length>200||typeof x.description!=='string'||!x.description.trim()||x.description.length>1000||typeof x.url!=='string'||x.url.length>2500||!Number.isFinite(Date.parse(x.checkedAt)))throw Error('Spiegazione trend non valida');
+  const u=new URL(x.url);if(u.protocol!=='https:'||u.username||u.password)throw Error('Fonte trend non valida');
+  const item={source:x.source,title:x.title.trim(),description:x.description.trim(),url:u.href,checkedAt:x.checkedAt};if(Number.isInteger(x.rank)&&x.rank>0)item.rank=x.rank;
+  const k=trendIdentity(item);if(seen.has(k))throw Error('Spiegazione trend duplicata');
+  seen.add(k);out.push(item);
+ }
+ return out;
+}
+function mergeTrendEnrichment(current,incoming){
+ const valid=new Map((Array.isArray(current.trendEnrichment)?current.trendEnrichment:[]).filter(x=>plainObject(x)&&TREND_KEYS.includes(x.source)&&x.title).map(x=>[trendIdentity(x),x]));
+ for(const x of cleanTrendEnrichment(incoming.trendEnrichment)){
+  const k=trendIdentity(x);
+  if(!valid.has(k)||Date.parse(x.checkedAt)>Date.parse(valid.get(k).checkedAt))valid.set(k,x);
+ }
+ return [...valid.values()];
+}
 function mergeMissingBriefing(current,incoming){
  if(current.date!==incoming.date)throw Error('Date non corrispondenti');
  const next={...current};
+ if(Object.hasOwn(incoming,'trendEnrichment'))next.trendEnrichment=mergeTrendEnrichment(current,incoming);
  for(const k of BRIEFING_FIELDS){
   if(!Object.hasOwn(next,k)&&Object.hasOwn(incoming,k))next[k]=incoming[k];
  }
@@ -472,6 +497,7 @@ $('file').onchange=async e=>{
   const {importMode,...payload}=r;
   let outcome='';
   if(importMode==='complete_missing'){
+   if(Object.hasOwn(payload,'trendEnrichment'))payload.trendEnrichment=cleanTrendEnrichment(payload.trendEnrichment);
    outcome=await completeMyBriefing(payload,account);
   }else if(importMode==='add_outfit_renders'){
    outcome=await completeMyBriefing(payload,account,false,true);
