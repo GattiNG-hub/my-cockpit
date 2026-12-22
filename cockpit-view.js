@@ -237,7 +237,7 @@ function briefingChanges(current,previous){
   return items.map(x=>typeof x==='string'?{title:x}:x).filter(x=>x&&(x.title||x.description));
  }
  for(const [key,label] of sections){
-  const list=entries(current,key),before=entries(previous,key);
+  const list=entries(current,key),before0=entries(previous,key);const editorial=editorialGroups.some(([,items])=>items.some(([k])=>k===key));const comparable=editorial&&['ok','no_update'].includes(current?.editorial?.[key]?.state)&&['ok','no_update'].includes(previous?.editorial?.[key]?.state);const before=comparable?before0:null;
   if(!list)continue;
   for(const x of list){
    const old=before?.find(y=>x.id!=null&&y.id===x.id)||
@@ -573,6 +573,98 @@ async function loadSocialTags(server,zone){
   const link=el('a','#'+tag.name);link.href=origin+'/tags/'+encodeURIComponent(tag.name);link.target='_blank';link.rel='noopener noreferrer';zone.append(link);
  }
 }
+
+// Coach: only suggest work that has an explicit action, a dated open task, or a confirmed deadline.
+function coachPriorities(day,todo,priorities,remoteTasks,waitingPredicate){
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+ const date=s=>/^\d{4}-\d{2}-\d{2}/.test(s||'')?s.slice(0,10):'';
+ const parentIds=new Set(remoteTasks.map(x=>String(x.parent||x.parent_id||'')).filter(Boolean));
+ const excluded=t=>!t||!t.title||/^\s*(\*|WBS\b|\[WBS\])/i.test(t.title)||/^(done|completat|chius|fatt|cancel)/i.test(t.status||'')||parentIds.has(String(t.id||t.uid||''))||waitingPredicate(t);
+ const remote=t=>remoteTasks.find(x=>t.url?.endsWith('/'+encodeURIComponent(x.id))||t.uid&&t.uid===x.id||norm(t.title)===norm(x.title));
+ const accepted=[],seen=new Set();
+ const add=x=>{const key=norm(x.title);if(key&&!seen.has(key)){accepted.push(x);seen.add(key)}};
+ for(const p of priorities){
+  const x=typeof p==='string'?{title:p}:p;if(!x?.title||!x.action||excluded(x))continue;
+  const match=todo.find(t=>norm(t.title)===norm(x.title)||x.url&&t.url===x.url);
+  if(match&&excluded(remote(match)||match))continue;
+  if(date(x.dueDate)>day&&!x.impact)continue;
+  add({...x,url:x.url||match?.url,reason:x.impact||x.description||'Priorità del briefing'});
+  if(accepted.length===3)return accepted;
+ }
+ const candidates=todo.map(t=>({...t,remote:remote(t)})).filter(t=>{
+  const x=t.remote||t, due=date(x.due_date||t.dueDate),hard=date(x.deadline||t.deadline),priority=Number(x.priority||t.priority||0);
+  return !excluded(t)&&!excluded(x)&&!/^\s*\[NG-\d+\]\s*\[(?:CONFERMATO|DA DEFINIRE|DA CONCORDARE|DA VALIDARE|RISCHIO)\]/i.test(t.title)&&(hard&&hard<=day||due===day||due&&due<day&&priority>=3);
+ }).map(t=>{
+  const x=t.remote||t, due=date(x.due_date||t.dueDate),hard=date(x.deadline||t.deadline),priority=Number(x.priority||t.priority||0);
+  return {...t,score:(hard&&hard<=day?100:due===day?60:20)+priority,
+   reason:hard&&hard<=day?'Deadline '+dateAt(hard,{day:'numeric',month:'short'}):due===day?'Scadenza operativa oggi':'Arretrata · priorità alta',
+   action:t.action||'Apri l’attività e definisci o completa la prossima azione.'};
+ }).sort((a,b)=>b.score-a.score||String(a.time||'99').localeCompare(String(b.time||'99')));
+ for(const t of candidates){add(t);if(accepted.length===3)break}
+ return accepted;
+}
+function coachChanges(r,prev){
+ const out=[],complete=(a,b,k)=>a?.coachCoverage?.[k]==='complete'&&b?.coachCoverage?.[k]==='complete';
+ if(!prev)return {out,groups:0};
+ let groups=0;
+ const norm=x=>String(x??'').trim().toLowerCase().replace(/\s+/g,' ');
+ const key=x=>x.uid||x.taskId||x.id||x.url||norm(x.title);
+ const cmp=(a,b,label,fields)=>{const old=new Map(b.filter(x=>x?.title).map(x=>[key(x),x]));
+  for(const x of a.filter(x=>x?.title)){const y=old.get(key(x));if(!y||fields.some(k=>norm(x[k])!==norm(y[k])))out.push({x,label,status:y?'Aggiornato':'Nuovo'});}
+ };
+ if(complete(r,prev,'agenda')&&r.weekAgenda&&prev.weekAgenda){
+  const shared=Object.keys(r.weekAgenda).filter(d=>d>=r.date&&Array.isArray(r.weekAgenda[d])&&Array.isArray(prev.weekAgenda[d]));
+  if(shared.length){groups++;for(const d of shared)cmp(partition(r.weekAgenda[d]).events,partition(prev.weekAgenda[d]).events,'Agenda · '+d,['title','time','endTime','dueDate','availability']);}
+ }
+ if(complete(r,prev,'tasks')&&Array.isArray(r.agenda)&&Array.isArray(prev.agenda)){groups++;cmp(partition(r.agenda).tasks,partition(prev.agenda).tasks,'Attività',['title','dueDate','deadline','time','action']);}
+ for(const [k,l,f] of [['waiting','Attese',['title','nextContact','expected','contact','action']],['risks','Rischi',['title','deadline','dueDate','kind','action']]]){
+  if(complete(r,prev,k)&&Array.isArray(r.todoistPanels?.[k])&&Array.isArray(prev.todoistPanels?.[k])){groups++;cmp(r.todoistPanels[k],prev.todoistPanels[k],l,f);}
+ }
+ return {out,groups};
+}
+function renderCoach(host,{r,prev,day,data,todo,pri,live,session,now}){
+ const section=(title,sub)=>{const s=el('section');s.className='coach-panel';s.append(el('h3',title));if(sub){const p=el('small',sub);p.className='coach-sub';s.append(p)}host.append(s);return s};
+ const detail=(s,label,val)=>{if(val){const p=el('p');p.append(el('b',label+' · '),document.createTextNode(String(val)));s.append(p)}};
+ const row=(s,label,title)=>{const d=el('div');d.className='coach-row';if(label)d.append(el('small',label));d.append(el('strong',title));s.append(d);return d};
+ const fmt=d=>d?dateAt(d.slice(0,10),{day:'numeric',month:'short'}):'';
+ const priorities=section('Le 3 priorità','Prima le azioni ad alto impatto');
+ const items=coachPriorities(day,todo,pri,live?(projectScan?.tasks||[]):[],x=>live&&!!(matchesWait(x)||CockpitZero.waitInfo(x)));
+ items.forEach((x,i)=>{const d=row(priorities,'0'+(i+1)+' · '+x.reason,displayTitle(x));detail(d,'Azione',x.action);detail(d,'Risultato atteso',x.result);if(Number.isFinite(x.durationMinutes)&&x.durationMinutes>0&&x.durationMinutes<=480)detail(d,'Tempo indicativo',x.durationMinutes+' min');safeLink(d,x)});
+ if(!items.length)msg(priorities,'Nessuna priorità concreta verificabile nei dati disponibili.');
+ const agenda=section('Agenda intelligente','Impegni confermati · senza dedurre tempi o disponibilità');
+ const upcoming=data.events.filter(x=>!live||!x.time||(x.endTime?x.endTime>now:x.time>=now));
+ const pairs=verifiedOverlaps(data.events);
+ for(const x of upcoming.slice(0,4)){const d=row(agenda,[x.time?(x.time+(x.endTime?'–'+x.endTime:'')):'Tutto il giorno',availabilityOf(x)==='tentative'?'Da confermare':''].filter(Boolean).join(' · '),displayTitle(x));
+  const meet=r.agenda?.find?.(y=>y?.uid&&y.uid===x.uid||y?.title===x.title&&y?.time===x.time);
+  detail(d,'Preparazione',x.preparation||meet?.preparation);detail(d,'Partenza',x.departure||meet?.departure);safeLink(d,x);
+ }
+ if(!upcoming.length)msg(agenda,'Nessun ulteriore impegno nei dati disponibili.');
+ if(pairs.length)for(const [a,b] of pairs.slice(0,3))detail(agenda,'Sovrapposizione verificata',displayTitle(a)+' ('+a.time+'–'+a.endTime+') / '+displayTitle(b)+' ('+b.time+'–'+b.endTime+')');
+ const future=r.weekAgenda&&Object.keys(r.weekAgenda).filter(d=>d>day&&d<=addDays(day,7)&&Array.isArray(r.weekAgenda[d])).sort().flatMap(d=>partition(r.weekAgenda[d]).events.map(e=>({...e,coachDay:d})))||[];
+ if(future.length){const more=el('details');more.append(el('summary','Prossimi 7 giorni · impegni rilevati'));for(const x of future.slice(0,12)){const d=row(more,fmt(x.coachDay)+' · '+[x.time,x.endTime].filter(Boolean).join('–'),displayTitle(x));detail(d,'Preparazione',x.preparation);detail(d,'Partenza',x.departure);safeLink(d,x)}agenda.append(more);}
+ if(data.uncertain.length)msg(agenda,data.uncertain.length+' voci da verificare o di contesto; non sono trattate come impegni certi.');
+ const risks=section('Sblocca e anticipa','Ricontatti e scadenze nei prossimi 7 giorni');
+ const w=(Array.isArray(r.todoistPanels?.waiting)?r.todoistPanels.waiting:[]), due=new Map();
+ for(const x of live?waitingProjects:[]){if(x.follow&&x.follow<=addDays(day,7))due.set(x.url||x.title,{...x,nextContact:x.follow,contact:x.who})}
+ for(const x of w)if(x.nextContact&&x.nextContact<=addDays(day,7)){const key=x.url||x.title;due.set(key,{...x,...due.get(key),expected:x.expected,action:x.action})}
+ const contacts=[...due.values()].sort((a,b)=>a.nextContact.localeCompare(b.nextContact));
+ for(const x of contacts.slice(0,3)){const d=row(risks,(x.nextContact<=day?'Ricontatto · ':'Entro · ')+fmt(x.nextContact)+(x.contact?' · '+x.contact:''),displayTitle(x));detail(d,'Atteso',x.expected);detail(d,'Prossimo passo',x.action);safeLink(d,x)}
+ const listed=(Array.isArray(r.todoistPanels?.risks)?r.todoistPanels.risks:[]).filter(x=>x.kind==='blocked'||x.deadline&&x.deadline<=addDays(day,7)||x.dueDate&&x.dueDate<=addDays(day,7));
+ if(live)for(const x of (projectScan?.tasks||[])){
+  if(!x.deadline||x.deadline.slice(0,10)>addDays(day,7)||CockpitZero.waitInfo(x)||/^(done|completat|chius|fatt|cancel)/i.test(x.status||'')||/^\s*\*/.test(x.title||''))continue;
+  const url='https://app.todoist.com/app/task/'+encodeURIComponent(x.id);if(!listed.some(y=>y.url===url||y.title===x.title))listed.push({title:x.title,deadline:x.deadline,dueDate:x.due_date,url});
+ }
+ listed.sort((a,b)=>String(a.deadline||a.dueDate||'').localeCompare(String(b.deadline||b.dueDate||'')));
+ for(const x of listed.slice(0,3)){const d=row(risks,x.kind==='blocked'?'Blocco da risolvere':x.deadline?'Deadline · '+fmt(x.deadline):'Data operativa · '+fmt(x.dueDate),displayTitle(x));if(x.deadline&&x.dueDate)detail(d,'Data operativa',fmt(x.dueDate));detail(d,'Azione',x.action||x.description);safeLink(d,x)}
+ if(!contacts.length&&!listed.length)msg(risks,'Nessun ricontatto o rischio datato nei dati disponibili.');
+ if(live){btn('Tutte le attese',()=>navigate('In attesa'),risks).className='bm-link';btn('Tutti i rischi',()=>navigate('Rischi'),risks).className='bm-link'}
+ const c=coachChanges(r,prev),diff=section('Cosa cambia da ieri',prev?'Confronto con '+fmt(prev.date):'Prima edizione disponibile');
+ if(c.groups<4)msg(diff,'Confronto operativo '+(c.groups?'parziale':'non verificabile')+'; non sono dedotte cancellazioni o nuove voci dai dati mancanti.');
+ if(c.out.length){for(const v of c.out.slice(0,4)){const d=row(diff,v.label+' · '+v.status,displayTitle(v.x));safeLink(d,v.x)}}
+ else if(c.groups===4)msg(diff,'Nessuna variazione operativa rilevata nei dati confrontati.');
+ const editorial=briefingChanges(r,prev).changes;if(editorial.length){const more=el('details');more.append(el('summary','Notizie nuove o aggiornate · '+editorial.length));for(const v of editorial.slice(0,6)){const d=row(more,v.label+' · '+v.status,displayTitle(v.x));detail(d,'Perché mi riguarda',v.x.impact);safeLink(d,v.x)}diff.append(more);}
+}
+
 function renderBrief(){
  const root=$('content'),saved=report!==demo,day=romeDate(),live=!saved||report.date===day;
  const r=saved?report:{}, arr=a=>Array.isArray(a)?a.filter(Boolean):[];
@@ -592,10 +684,12 @@ function renderBrief(){
   const row=div('bm-row'),copy=div('bm-copy');
   if(typeof i==='number')row.append(image(i));else if(i)row.append(div('bm-num',i,'b'));
   if(label)copy.append(div('bm-label',label,'small'));
-  copy.append(el('strong',x.title||x.description||'Dettaglio'));row.append(copy);
+  copy.append(el('strong',x.title||x.description||'Dettaglio'));if(typeof i==='number'&&x.impact)copy.append(div('coach-news-impact',x.impact,'small'));row.append(copy);
   const d=group(parent,row,'bm-story');
-  const body=[x.time,x.dueDate,x.scope,x.period,x.title&&(x.description||x.summary),x.impact,x.action,x.source].filter(Boolean).join(' · ');
-  if(body)d.append(el('p',body));safeLink(d,x);
+  const body=[x.time,x.dueDate,x.scope,x.period,x.title&&(x.description||x.summary),x.source].filter(Boolean).join(' · ');
+  if(body)d.append(el('p',body));
+  for(const [label,value] of [['Perché mi riguarda',x.impact],['Prossima azione',x.action]])if(value){const para=el('p');para.append(el('b',label+' · '),document.createTextNode(String(value)));d.append(para);}
+  safeLink(d,x);
   if(d.children.length===1)d.replaceWith(row);
  }
  const prev=reports.find(q=>q.date<r.date);
@@ -621,6 +715,7 @@ function renderBrief(){
  if(first?.time)intro.append(div('bm-time',first.time));
  intro.append(el('h2',first?displayTitle(first):session?'Nessun impegno rilevato':'Accedi per vedere i tuoi impegni'));
  hero.append(intro,image(8));host.append(hero);
+ if(session)renderCoach(host,{r,prev,day:live?day:r.date,data,todo,pri,live,session,now});
  const plan=div('bm-card');host.append(plan);
  const agenda=group(plan,'Promemoria','bm-more');
 
@@ -636,15 +731,15 @@ function renderBrief(){
  add(pri.find(x=>x!==first),'Priorità');task(todo.find(x=>x!==first));add(dec[0],'Da decidere');
  pri.forEach(x=>add(x,'Priorità'));todo.forEach(task);dec.forEach(x=>add(x,'Da decidere'));
  }
- const titleRow=div('bm-title');plan.append(titleRow);if(actions.length)titleRow.append(el('h3',live?'Da fare oggi · '+todo.length:'Da fare'));
+ const titleRow=div('bm-title');plan.append(titleRow);if(actions.length)titleRow.append(el('h3',live?'Elenco attività':'Da fare'));
  if(live&&actions.length){
-  const list=div('today-due');plan.append(list);
+  const all=group(plan,'Tutte le attività · '+actions.length,'bm-more');const list=div('today-due');all.append(list);
   if(actions.length>5){
    list.classList.add('scroll-five');list.tabIndex=0;
    list.setAttribute('role','region');list.setAttribute('aria-label','Scadenze Todoist · '+actions.length);
   }
   actions.forEach(([x,l],i)=>line(list,x,l,String(i+1).padStart(2,'0')));
-  if(actions.length>5)plan.append(div('bm-label','Scorri per vedere tutte le '+actions.length+' attività ↓','small'));
+  if(actions.length>5)all.append(div('bm-label','Scorri per vedere tutte le '+actions.length+' attività ↓','small'));
  }else actions.slice(0,3).forEach(([x,l],i)=>line(plan,x,l,'0'+(i+1)));
  if(dec.length||pri.length||r.review?.length||r.risks?.length){
   const other=group(agenda,'Priorità, decisioni e revisione','bm-more');
@@ -687,7 +782,7 @@ function renderBrief(){
  const art={world:2,'trend-world':2,cyber:4,nis2:4,enterprise:4,culture:6,proaudio:7};
  const labels=Object.fromEntries(editorialGroups.flatMap(([n,items])=>items.map(([k,l])=>[k,n==='Trend'?'Trend · '+l:l])));
  const news=div('bm-card bm-news');host.append(news);
- news.append(el('h3','Intorno a te'));
+ news.append(el('h3','Radar personale e professionale'));
  if(r.feedAt)news.append(el('small','Rassegna · '+new Date(r.feedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
  if(/parzial|incomplet/i.test(r.coverageNote||''))news.append(div('bm-note','Copertura parziale'));
  const groups=categories.map(([name,keys,id])=>{
@@ -743,7 +838,7 @@ function renderBrief(){
   g.notes.forEach(t=>msg(more,t));
  }
  if(saved){
-  const changes=group(rest,'Cosa cambia'+(prev?' · '+diff.changes.length:''),'bm-more');
+  const changes=group(rest,'Cosa cambia'+(prev?' · '+diff.changes.length+' notizie verificate':''),'bm-more');
   collect(changes,renderChanges);
   if(r.coverageNote)msg(group(rest,'Fonti e copertura','bm-more'),r.coverageNote);
  }
