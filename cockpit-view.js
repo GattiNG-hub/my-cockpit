@@ -227,7 +227,7 @@ function editorialBlock(key,label){
  }
 }
 function briefingChanges(current,previous){
- const sections=[['priorities','Priorità'],['decisions','Decisioni'],['risks','Rischi'],['review','Revisione'],['nis2','NIS2'],['outfits','Outfit'],['outfitChecklist','Abbigliamento'],['news','Italia'],...editorialGroups.flatMap(([group,items])=>items.map(([key,label])=>[key,group+' · '+label]))];
+ const sections=[['priorities','Priorità'],['decisions','Decisioni'],['risks','Rischi'],['review','Revisione'],['nis2','NIS2'],['news','Italia'],...editorialGroups.flatMap(([group,items])=>items.map(([key,label])=>[key,group+' · '+label]))];
  const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
  const changes=[],steady=[],unknown=[];
  function entries(r,key){
@@ -709,35 +709,27 @@ function renderBrief(){
  }
  if(!featured.size)msg(news,'Nessun titolo disponibile.');
  const social=div('bm-card bm-social');host.append(social);
- social.append(el('h3','Trend social'));
- const editorialTrends=key=>{const b=r.editorial?.[key];return b&&b.state!=='not_checked'?arr(b.items):[]};
- const storedTrends={it:r.watch?trends16(r.watch,true):[],world:r.watch?trends16(r.watch,false):[]};
- const trendAt=r.trendAt||(storedTrends.it.length||storedTrends.world.length?r.watchAt:null);
- if(trendAt&&Number.isFinite(Date.parse(trendAt)))social.append(el('small','Rilevati · '+new Date(trendAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));
-
- for(const [key,name,server,link] of [
-  ['trend-it','Italia','mastodon.uno','https://trends24.in/italy/'],
-  ['trend-world','Mondo','mastodon.social','https://trends24.in/']
- ]){
-  const area=div('bm-area');social.append(area);
-  const local=key==='trend-it',block=r.editorial?.[key];
-  area.append(el('h4',name));
-  const native=storedTrends[local?'it':'world'];
-  const imported=editorialTrends(key);
-  const picks=native.length?native:imported;
-  if(native.length&&!local)msg(area,'Google · campione USA, Regno Unito, Germania, Giappone e Brasile');
-  if(!picks.length&&block)msg(area,block.note||externalSourceLabels[block.state]||'Trend non disponibili in questa edizione.');
-  for(const entry of picks.slice(0,3))line(area,entry,entry.source||'Dal briefing');
-  if(picks.length>3){const more=group(area,'Altri trend','bm-more');picks.slice(3).forEach(entry=>line(more,entry,''))}
-  if((r.date||day)==='2026-12-14'){
-   const x=local?{title:'Napoli–Milan, Ore 14 e il derby di Roma',description:'Su X si parla di Napoli–Milan e del derby Lazio–Roma. Tra le conversazioni sportive si inserisce il programma Ore 14.'}:{title:'TV giapponese · CDTV e Shabekuri 007',description:'Su X emergono programmi giapponesi di musica e varietà, fra cui CDTV Live! Live! e Shabekuri 007. È un picco nella classifica globale, non una misura del pubblico di ogni Paese.'};
-   line(area,{...x,url:link,source:'Trends24 · classifica aggiornata sul sito'},'X · 14 dic · '+(local?'14:58':'14:22'));
+ social.append(el('h3','Trend social e ricerche'));
+ msg(social,'Classifiche separate: Google misura ricerche; X e Mastodon conversazioni sui rispettivi servizi. Non sono confrontabili.');
+ const trendAt=r.trendAt||(r.watch&&TREND_KEYS.some(k=>r.watch[k]?.items?.length)?r.watchAt:null);
+ const stamp=at=>typeof at==='string'&&Number.isFinite(Date.parse(at))?new Date(at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Orario non verificato';
+ if(trendAt)social.append(el('small','Edizione · '+stamp(trendAt)));
+ for(const [key,name,local] of [['trend-it','Italia',true],['trend-world','Estero · campione di Paesi',false]]){
+  const area=div('bm-area');social.append(area);area.append(el('h4',name));
+  const sources=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'],block=r.editorial?.[key], all=trends16(r.watch||{},local,r.trendEnrichment||[]);
+  const native=sources.filter(k=>r.watch?.[k]?.ok===true);
+  msg(area,'Fonti verificate: '+native.length+'/'+sources.length+' · '+(native.length===sources.length?'copertura completa delle fonti previste':'copertura parziale'));
+  for(const k of sources){
+   const w=r.watch?.[k], picks=all.filter(x=>x.k===k), scope=trendSourceNames[k],sourceAt=w?.checkedAt||w?.at||trendAt;
+   const box=group(area,scope+' · '+(w?.ok===true?(picks.length?picks.length+' trend':'Nessun trend riportato'):'Fonte non verificata'),'bm-more');
+   msg(box,stamp(sourceAt)+(w?.ok!==true?' · Dato eventualmente disponibile non certifica la copertura.':''));
+   for(const entry of picks){line(box,entry,entry.source);const details=box.lastElementChild;if(details?.tagName==='DETAILS'&&entry.evidenceUrl){safeLink(details,{url:entry.evidenceUrl,title:'Evidenza del motivo'});details.append(el('small','Verificato · '+stamp(entry.checkedAt)));details.open=true}}
+   if(w?.url)safeLink(box,{url:w.url,title:'Fonte della classifica'});
+   if(picks.length&&(k==='xi'||k==='it'||k==='xw'))box.open=true;
   }
-  if(live){
-   const zone=div('bm-tags');area.append(zone);
-   const anchor=el('a','X · Classifica '+name+' ↗');anchor.href=link;anchor.target='_blank';anchor.rel='noopener noreferrer';area.append(anchor);
-   if(!r.watch?.[local?'mi':'mw']?.ok&&session&&typeof document!=='undefined'&&typeof window!=='undefined')loadSocialTags(server,zone);
-  }else if(!picks.length&&r.date!=='2026-12-14')msg(area,'Nessun trend archiviato.');
+  const imported=arr(block?.items);
+  if(imported.length){const extra=group(area,'Altri trend dal briefing · '+imported.length,'bm-more');for(const entry of imported)line(extra,entry,entry.source||'Dal briefing');}
+  if(block?.note)msg(area,block.note);
   for(const item of arr(block?.links))safeLink(area,item);
  }
  const rest=div('bm-card');host.append(rest);
@@ -764,6 +756,11 @@ function briefingCoverage16(r){
  const itemCount=x=>Array.isArray(x)?x.filter(y=>y&&(y.title||y.description||typeof y==='string')).length:0;
  const nativeTrend=(local)=>{const w=r?.watch||{},keys=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'];return keys.some(k=>itemCount(w[k]?.items)>0);};
  const rows=editorialGroups.flatMap(([section,items])=>items.map(([key,label])=>{
+  if(key==='trend-it'||key==='trend-world'){
+   const local=key==='trend-it',keys=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'],watch=r?.watch||{},verified=keys.filter(k=>watch[k]?.ok===true).length;
+   const picks=trends16(watch,local,r?.trendEnrichment||[]),explained=picks.filter(x=>x.evidenceUrl).length,additional=itemCount(r?.editorial?.[key]?.items);
+   return ['Trend · '+label,verified+'/'+keys.length+' fonti verificate · '+picks.length+' trend in classifica · '+explained+' motivi con evidenza'+(additional?' · '+additional+' dal briefing':'')];
+  }
   const b=r?.editorial?.[key], count=itemCount(b?.items);
   const old=itemCount(r?.[key])||((key==='trend-it'||key==='trend-world')&&nativeTrend(key==='trend-it')?1:0);
   let state=names[b?.state]||'Non verificata';
@@ -789,8 +786,6 @@ function renderDebug(){
   const time=at=>typeof at==='string'&&Number.isFinite(Date.parse(at))?new Date(at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'ora non registrata';
   msg(coverage,'Rassegna: '+time(edition.feedAt)+' · Trend: '+time(edition.trendAt||(edition.watch&&(trends16(edition.watch,true).length||trends16(edition.watch,false).length)?edition.watchAt:null))+' · NIS2: '+time(edition.watchAt));
   for(const [label,state] of briefingCoverage16(edition))msg(coverage,label+': '+state);
-  const today=new Set((edition.outfitRenders||[]).filter(x=>x?.date===edition.date&&validOutfitRender(x.image)).map(x=>x.kind||'worn'));
-  msg(coverage,'Outfit: '+(Array.isArray(edition.outfits)&&edition.outfits.length?time(edition.outfitCreatedAt)+(edition.outfitManual?' · personalizzato':''):'non salvato')+' · '+(today.has('worn')?'rendering salvato':'rendering non salvato')+' · '+(today.has('details')?'foto dei capi salvate':'foto dei capi non salvate'));
   msg(coverage,'Questi orari indicano i dati presenti, non dimostrano l’esecuzione di un aggiornamento automatico.');
  }
  const toolbar=el('div');toolbar.className='toolbar';
@@ -1136,26 +1131,16 @@ function editBase16(panel,rot){
 }
 
 function clean16(t){return String(t||'').replace(/&amp;/g,'&').replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>')}
-function trends16(w,local){
- const sources=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'],names={xi:'X Italia',xw:'X mondo',mi:'Mastodon.uno',mw:'Mastodon.social',it:'Google Italia',gb:'Google UK',us:'Google USA',de:'Google Germania',jp:'Google Giappone',br:'Google Brasile'};
- const norm=t=>clean16(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
- const unique=new Map();
- for(const k of sources)for(const [i,x] of (w[k]?.items||[]).entries()){
- const key=norm(x.title);if(!key)continue;
- const old=unique.get(key),name=names[k]+' · '+(i+1)+'°';
- const item=old||{title:clean16(x.title),url:clean16(x.url)||w[k].url,source:'',k};
- item.source+=(old?' / ':'')+name;
- if(x.description&&!item.description){item.description='Articolo collegato · '+clean16(x.description)+(x.traffic?' · '+x.traffic+' ricerche':'');item.url=clean16(x.url)||w[k].url}
- unique.set(key,item);
- }
- const all=[...unique.values()];
- for(const x of all)if(!x.description){
- const key=norm(x.title),link=key.length>4&&all.find(y=>y.description?.startsWith('Articolo')&&norm(y.description).includes(key));
- if(link){x.description=link.description;x.url=link.url}
- else x.description='In classifica su '+x.source+'. Motivo del picco non verificato.';
- }
- const picks=sources.flatMap(k=>all.filter(x=>x.k===k).slice(0,k.startsWith('x')?3:local?2:1));
- return [...new Set([picks[0],all.find(x=>x.k!==sources[0]&&x.description.startsWith('Articolo')),picks[1],...picks,...all.filter(x=>x.k===sources[0])].filter(Boolean))];
+const trendSourceNames={xi:'X Italia',xw:'X mondo',mi:'Mastodon.uno',mw:'Mastodon.social',it:'Google Italia',gb:'Google Regno Unito',us:'Google USA',de:'Google Germania',jp:'Google Giappone',br:'Google Brasile'};
+function trends16(w,local,enrichment=[]){
+ const sources=local?['xi','it','mi']:['xw','us','gb','de','jp','br','mw'];
+ const byIdentity=new Map((Array.isArray(enrichment)?enrichment:[]).filter(x=>x?.title&&x?.source).map(x=>[trendIdentity(x),x]));
+ return sources.flatMap(k=>(Array.isArray(w[k]?.items)?w[k].items:[]).flatMap((x,i)=>{
+  if(!x?.title)return [];
+  const title=clean16(x.title),found=byIdentity.get(trendIdentity({source:k,title})),raw=clean16(x.description),source=trendSourceNames[k]+' · '+(i+1)+'°';
+  const description=found?.description?'Motivo verificato: '+found.description:raw?'Contesto collegato: '+raw+' · Motivo del picco non verificato.':'Motivo del picco non verificato.';
+  return [{title,k,source,url:clean16(x.url)||w[k]?.url,description:description+(x.traffic?' · '+x.traffic+' ricerche':''),evidenceUrl:found?.url,checkedAt:found?.checkedAt}];
+ }));
 }
 function nis16(box,r){
  if(!r?.watch)return;
